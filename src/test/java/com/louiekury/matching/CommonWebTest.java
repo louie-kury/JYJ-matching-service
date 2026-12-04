@@ -47,6 +47,10 @@ class CommonWebTest {
         ApiResponse<String> conflict() {
             throw new BusinessException(ErrorCode.STATE_CONFLICT);
         }
+        @GetMapping("/test/conflict-null")
+        ApiResponse<String> conflictNull() {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT, (String) null);
+        }
         @GetMapping("/test/failure")
         ApiResponse<String> failure() {
             throw new IllegalStateException("private secret");
@@ -80,6 +84,13 @@ class CommonWebTest {
             .andExpect(jsonPath("$.code").value("STATE_CONFLICT"))
             .andExpect(jsonPath("$.message").isNotEmpty())
             .andExpect(jsonPath("$.data").doesNotExist());
+    }
+    @Test
+    void businessConflictWithNullMessageReturnsDefaultMessage() throws Exception {
+        mvc.perform(get("/test/conflict-null"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("STATE_CONFLICT"))
+            .andExpect(jsonPath("$.message").value("현재 상태에서는 요청을 처리할 수 없습니다."));
     }
     @Test
     void unexpectedFailureDoesNotExposeDetails() throws Exception {
