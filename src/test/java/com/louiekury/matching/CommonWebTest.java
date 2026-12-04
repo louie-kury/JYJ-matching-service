@@ -1,6 +1,8 @@
 package com.louiekury.matching;
 
 import com.louiekury.matching.global.web.response.ApiResponse;
+import com.louiekury.matching.shared.exception.BusinessException;
+import com.louiekury.matching.shared.exception.ErrorCode;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,10 @@ class CommonWebTest {
         ApiResponse<String> input(@Valid @RequestBody Input input) {
             return ApiResponse.success(input.name());
         }
+        @GetMapping("/test/conflict")
+        ApiResponse<String> conflict() {
+            throw new BusinessException(ErrorCode.STATE_CONFLICT);
+        }
         @GetMapping("/test/failure")
         ApiResponse<String> failure() {
             throw new IllegalStateException("private secret");
@@ -66,6 +72,14 @@ class CommonWebTest {
             .andExpect(status().isMethodNotAllowed())
             .andExpect(header().string("Allow", org.hamcrest.Matchers.containsString("GET")))
             .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+    }
+    @Test
+    void businessStateConflictReturns409() throws Exception {
+        mvc.perform(get("/test/conflict"))
+            .andExpect(status().isConflict())
+            .andExpect(jsonPath("$.code").value("STATE_CONFLICT"))
+            .andExpect(jsonPath("$.message").isNotEmpty())
+            .andExpect(jsonPath("$.data").doesNotExist());
     }
     @Test
     void unexpectedFailureDoesNotExposeDetails() throws Exception {
