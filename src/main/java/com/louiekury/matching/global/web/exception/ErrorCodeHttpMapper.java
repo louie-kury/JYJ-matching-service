@@ -10,7 +10,10 @@ public final class ErrorCodeHttpMapper {
 
     public static HttpStatus toStatus(ErrorCode code) {
         return switch (code) {
-            case STATE_CONFLICT -> HttpStatus.CONFLICT;
+            case STATE_CONFLICT, IDEMPOTENCY_CONFLICT -> HttpStatus.CONFLICT;
+            case VALIDATION_ERROR -> HttpStatus.BAD_REQUEST;
+            case AUTHENTICATION_REQUIRED -> HttpStatus.UNAUTHORIZED;
+            case UPSTREAM_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
         };
     }
 }

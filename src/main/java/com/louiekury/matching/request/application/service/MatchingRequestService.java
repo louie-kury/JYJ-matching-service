@@ -1,34 +1,41 @@
-package com.louiekury.matching.request.application;
+package com.louiekury.matching.request.application.service;
+
+import com.louiekury.matching.request.application.port.in.dto.MatchingRequest;
+import com.louiekury.matching.request.application.port.in.dto.MatchingRequestInput;
+import com.louiekury.matching.request.application.port.out.MatchingRequestStore;
 
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@RequiredArgsConstructor
 public class MatchingRequestService {
-    private final MatchingRequestStore store;
 
-    public MatchingRequestService(MatchingRequestStore store) { this.store = store; }
+    private final MatchingRequestStore store;
 
     @Transactional
     public MatchingRequest create(MatchingRequestInput input) {
+
         Objects.requireNonNull(input);
-        Objects.requireNonNull(input.caregiverId());
-        Objects.requireNonNull(input.petId());
-        Objects.requireNonNull(input.medicalSubjectId());
-        if (input.idempotencyKey() == null || input.idempotencyKey().isBlank() || input.idempotencyKey().length() > 128)
+        Objects.requireNonNull(input.getCaregiverId());
+        Objects.requireNonNull(input.getPetId());
+        Objects.requireNonNull(input.getMedicalSubjectId());
+
+        if (input.getIdempotencyKey() == null || input.getIdempotencyKey().isBlank() || input.getIdempotencyKey().length() > 128)
             throw new IllegalArgumentException("Invalid idempotency key");
-        if (!"CHAT".equals(input.channel()) && !"VIDEO".equals(input.channel()))
+        if (!"CHAT".equals(input.getChannel()) && !"VIDEO".equals(input.getChannel()))
             throw new IllegalArgumentException("Invalid channel");
-        validateCoordinate(input.latitude(), 90);
-        validateCoordinate(input.longitude(), 180);
-        if (input.symptom() != null && input.symptom().length() > 200)
+        validateCoordinate(input.getLatitude(), 90);
+        validateCoordinate(input.getLongitude(), 180);
+        if (input.getSymptom() != null && input.getSymptom().length() > 200)
             throw new IllegalArgumentException("Symptom exceeds 200 characters");
-        if (input.mediaIds() == null || input.mediaIds().stream().anyMatch(Objects::isNull)
-            || input.mediaIds().stream().distinct().count() != input.mediaIds().size())
+        if (input.getMediaIds() == null || input.getMediaIds().stream().anyMatch(Objects::isNull)
+            || input.getMediaIds().stream().distinct().count() != input.getMediaIds().size())
             throw new IllegalArgumentException("Invalid media IDs");
         return store.createOrGet(input);
     }

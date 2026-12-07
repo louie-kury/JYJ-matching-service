@@ -1,9 +1,9 @@
 package com.louiekury.matching.request;
 
-import com.louiekury.matching.request.application.IdempotencyConflictException;
-import com.louiekury.matching.request.application.MatchingRequest;
-import com.louiekury.matching.request.application.MatchingRequestInput;
-import com.louiekury.matching.request.application.MatchingRequestService;
+import com.louiekury.matching.request.application.exception.IdempotencyConflictException;
+import com.louiekury.matching.request.application.port.in.dto.MatchingRequest;
+import com.louiekury.matching.request.application.port.in.dto.MatchingRequestInput;
+import com.louiekury.matching.request.application.service.MatchingRequestService;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
@@ -37,48 +37,48 @@ class MatchingRequestIntegrationTest {
     }
 
     MatchingRequestInput input(String key, UUID petId) {
-        return new MatchingRequestInput(owner, petId, subject, key, "CHAT", false,
+        return MatchingRequestInput.of(owner, petId, subject, key, "CHAT", false,
             new BigDecimal("37.5"), new BigDecimal("127.0"), "아파요", List.of(media));
     }
 
     @Test void savesAndReadsRequestOnlyForOwner() {
         MatchingRequest saved = service.create(input("request-1", pet));
-        MatchingRequest read = service.find(owner, saved.id()).orElseThrow();
-        assertEquals(List.of(media), read.mediaIds());
-        assertNull(read.veterinarianId());
-        assertEquals("MATCHING", read.status());
-        assertEquals(Duration.ofSeconds(60), Duration.between(read.requestedAt(), read.expiresAt()));
-        assertEquals(500, jdbc.queryForObject("SELECT search_radius_m FROM consultation_request WHERE uuid = ?", Integer.class, saved.id().toString()));
-        assertTrue(service.find(UUID.randomUUID(), saved.id()).isEmpty());
+        MatchingRequest read = service.find(owner, saved.getId()).orElseThrow();
+        assertEquals(List.of(media), read.getMediaIds());
+        assertNull(read.getVeterinarianId());
+        assertEquals("MATCHING", read.getStatus());
+        assertEquals(Duration.ofSeconds(60), Duration.between(read.getRequestedAt(), read.getExpiresAt()));
+        assertEquals(500, jdbc.queryForObject("SELECT search_radius_m FROM consultation_request WHERE uuid = ?", Integer.class, saved.getId().toString()));
+        assertTrue(service.find(UUID.randomUUID(), saved.getId()).isEmpty());
     }
 
     @Test void retriesReturnSameRequestAndDifferentInputConflicts() {
         MatchingRequest first = service.create(input("request-1", pet));
-        assertEquals(first.id(), service.create(input("request-1", pet)).id());
+        assertEquals(first.getId(), service.create(input("request-1", pet)).getId());
         assertThrows(IdempotencyConflictException.class, () -> service.create(input("request-1", UUID.randomUUID())));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM consultation_request WHERE caregiver_uuid = ?", Integer.class, owner.toString()));
     }
 
     @Test void idempotencyKeysAreCaseSensitive() {
-        assertNotEquals(service.create(input("Key", pet)).id(), service.create(input("key", pet)).id());
+        assertNotEquals(service.create(input("Key", pet)).getId(), service.create(input("key", pet)).getId());
     }
 
     @Test void invalidCoordinatesAndLongSymptomAreRejected() {
         MatchingRequestInput base = input("request-1", pet);
-        assertThrows(IllegalArgumentException.class, () -> service.create(new MatchingRequestInput(owner, pet, subject, "x", "CHAT", false, new BigDecimal("90.1"), base.longitude(), null, List.of())));
-        assertThrows(IllegalArgumentException.class, () -> service.create(new MatchingRequestInput(owner, pet, subject, "x", "CHAT", false, base.latitude(), base.longitude(), "a".repeat(201), List.of())));
+        assertThrows(IllegalArgumentException.class, () -> service.create(MatchingRequestInput.of(owner, pet, subject, "x", "CHAT", false, new BigDecimal("90.1"), base.getLongitude(), null, List.of())));
+        assertThrows(IllegalArgumentException.class, () -> service.create(MatchingRequestInput.of(owner, pet, subject, "x", "CHAT", false, base.getLatitude(), base.getLongitude(), "a".repeat(201), List.of())));
     }
 
     @Test void cancelledOrExpiredRequestCannotBeAssigned() {
         MatchingRequest cancelled = service.create(input("cancel", pet));
-        assertFalse(service.cancel(UUID.randomUUID(), cancelled.id()));
-        assertTrue(service.cancel(owner, cancelled.id()));
-        assertFalse(service.assign(cancelled.id(), UUID.randomUUID(), UUID.randomUUID()));
+        assertFalse(service.cancel(UUID.randomUUID(), cancelled.getId()));
+        assertTrue(service.cancel(owner, cancelled.getId()));
+        assertFalse(service.assign(cancelled.getId(), UUID.randomUUID(), UUID.randomUUID()));
         MatchingRequest expired = service.create(input("expire", pet));
-        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE uuid = ?", expired.id().toString());
-        assertFalse(service.assign(expired.id(), UUID.randomUUID(), UUID.randomUUID()));
-        assertTrue(service.expire(expired.id()));
-        assertEquals("EXPIRED", service.find(owner, expired.id()).orElseThrow().status());
+        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE uuid = ?", expired.getId().toString());
+        assertFalse(service.assign(expired.getId(), UUID.randomUUID(), UUID.randomUUID()));
+        assertTrue(service.expire(expired.getId()));
+        assertEquals("EXPIRED", service.find(owner, expired.getId()).orElseThrow().getStatus());
     }
 
     @Test void assignmentWaitingForLockCannotSucceedAfterExpiration() throws Exception {
@@ -91,23 +91,23 @@ class MatchingRequestIntegrationTest {
 
     private void assertExpiredWhileWaitingForLock(boolean cancel) throws Exception {
         MatchingRequest request = service.create(input("wait-for-lock", pet));
-        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) + INTERVAL 3 SECOND WHERE uuid = ?", request.id().toString());
+        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) + INTERVAL 3 SECOND WHERE uuid = ?", request.getId().toString());
         var executor = Executors.newSingleThreadExecutor();
         try (var connection = dataSource.getConnection()) {
             connection.setAutoCommit(false);
             try (var lock = connection.prepareStatement("SELECT id FROM consultation_request WHERE uuid = ? FOR UPDATE")) {
-                lock.setString(1, request.id().toString());
+                lock.setString(1, request.getId().toString());
                 try (var result = lock.executeQuery()) { assertTrue(result.next()); }
             }
-            var update = executor.submit(() -> cancel ? service.cancel(owner, request.id()) : service.assign(request.id(), UUID.randomUUID(), UUID.randomUUID()));
+            var update = executor.submit(() -> cancel ? service.cancel(owner, request.getId()) : service.assign(request.getId(), UUID.randomUUID(), UUID.randomUUID()));
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (jdbc.queryForObject("SELECT COUNT(*) FROM performance_schema.data_lock_waits", Integer.class) == 0 && System.nanoTime() < deadline) Thread.sleep(25);
             assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM performance_schema.data_lock_waits", Integer.class) > 0, "상태 변경이 행 잠금을 기다려야 합니다");
-            while (Boolean.FALSE.equals(jdbc.queryForObject("SELECT UTC_TIMESTAMP(6) >= expire_at FROM consultation_request WHERE uuid = ?", Boolean.class, request.id().toString())) && System.nanoTime() < deadline) Thread.sleep(25);
-            assertTrue(jdbc.queryForObject("SELECT UTC_TIMESTAMP(6) >= expire_at FROM consultation_request WHERE uuid = ?", Boolean.class, request.id().toString()));
+            while (Boolean.FALSE.equals(jdbc.queryForObject("SELECT UTC_TIMESTAMP(6) >= expire_at FROM consultation_request WHERE uuid = ?", Boolean.class, request.getId().toString())) && System.nanoTime() < deadline) Thread.sleep(25);
+            assertTrue(jdbc.queryForObject("SELECT UTC_TIMESTAMP(6) >= expire_at FROM consultation_request WHERE uuid = ?", Boolean.class, request.getId().toString()));
             connection.commit();
             assertFalse(update.get(10, TimeUnit.SECONDS));
-            assertEquals("MATCHING", service.find(owner, request.id()).orElseThrow().status());
+            assertEquals("MATCHING", service.find(owner, request.getId()).orElseThrow().getStatus());
         } finally { executor.shutdownNow(); }
     }
 
@@ -116,11 +116,11 @@ class MatchingRequestIntegrationTest {
         var executor = Executors.newFixedThreadPool(2);
         try {
             CountDownLatch start = new CountDownLatch(1);
-            var first = executor.submit(() -> { start.await(); return service.assign(request.id(), UUID.randomUUID(), UUID.randomUUID()); });
-            var second = executor.submit(() -> { start.await(); return service.assign(request.id(), UUID.randomUUID(), UUID.randomUUID()); });
+            var first = executor.submit(() -> { start.await(); return service.assign(request.getId(), UUID.randomUUID(), UUID.randomUUID()); });
+            var second = executor.submit(() -> { start.await(); return service.assign(request.getId(), UUID.randomUUID(), UUID.randomUUID()); });
             start.countDown();
             assertNotEquals(first.get(), second.get());
-            assertEquals("MATCHED", service.find(owner, request.id()).orElseThrow().status());
+            assertEquals("MATCHED", service.find(owner, request.getId()).orElseThrow().getStatus());
         } finally { executor.shutdownNow(); }
     }
 
@@ -129,11 +129,11 @@ class MatchingRequestIntegrationTest {
         var executor = Executors.newFixedThreadPool(2);
         try {
             CountDownLatch start = new CountDownLatch(1);
-            var cancel = executor.submit(() -> { start.await(); return service.cancel(owner, request.id()); });
-            var assign = executor.submit(() -> { start.await(); return service.assign(request.id(), UUID.randomUUID(), UUID.randomUUID()); });
+            var cancel = executor.submit(() -> { start.await(); return service.cancel(owner, request.getId()); });
+            var assign = executor.submit(() -> { start.await(); return service.assign(request.getId(), UUID.randomUUID(), UUID.randomUUID()); });
             start.countDown();
             assertNotEquals(cancel.get(), assign.get());
-            String status = service.find(owner, request.id()).orElseThrow().status();
+            String status = service.find(owner, request.getId()).orElseThrow().getStatus();
             assertTrue(status.equals("CANCELLED") || status.equals("MATCHED"));
         } finally { executor.shutdownNow(); }
     }
@@ -145,7 +145,7 @@ class MatchingRequestIntegrationTest {
             var first = executor.submit(() -> { start.await(); return service.create(input("retry", pet)); });
             var second = executor.submit(() -> { start.await(); return service.create(input("retry", pet)); });
             start.countDown();
-            assertEquals(first.get().id(), second.get().id());
+            assertEquals(first.get().getId(), second.get().getId());
             assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM consultation_request WHERE caregiver_uuid = ?", Integer.class, owner.toString()));
         } finally { executor.shutdownNow(); }
     }
