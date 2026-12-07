@@ -72,6 +72,8 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
 
     @Override
     public boolean cancel(UUID caregiverId, UUID requestId) {
+        if (jdbc.query("SELECT id FROM consultation_request WHERE uuid = ? AND caregiver_uuid = ? FOR UPDATE",
+            (rs, n) -> rs.getLong(1), requestId.toString(), caregiverId.toString()).isEmpty()) return false;
         return jdbc.update("UPDATE consultation_request SET status = 'CANCELLED' WHERE uuid = ? AND caregiver_uuid = ? AND status = 'MATCHING' AND expire_at > UTC_TIMESTAMP(6)", requestId.toString(), caregiverId.toString()) == 1;
     }
 
@@ -82,6 +84,8 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
 
     @Override
     public boolean assign(UUID requestId, UUID veterinarianId, UUID hospitalId) {
+        if (jdbc.query("SELECT id FROM consultation_request WHERE uuid = ? FOR UPDATE",
+            (rs, n) -> rs.getLong(1), requestId.toString()).isEmpty()) return false;
         return jdbc.update("UPDATE consultation_request SET status = 'MATCHED', assigned_vet_uuid = ?, assigned_hospital_uuid = ?, assigned_at = UTC_TIMESTAMP(6) WHERE uuid = ? AND status = 'MATCHING' AND expire_at > UTC_TIMESTAMP(6)", veterinarianId.toString(), hospitalId.toString(), requestId.toString()) == 1;
     }
 }

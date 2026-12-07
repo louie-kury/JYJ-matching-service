@@ -30,6 +30,12 @@ databaseChangeLog:
                 INDEX idx_request_caregiver (caregiver_uuid, requested_at),
                 INDEX idx_request_status_at (status, requested_at)
               ) ENGINE=InnoDB;
+  - changeSet:
+      id: 002-request-media
+      author: matching-service
+      changes:
+        - sql:
+            sql: |
               CREATE TABLE request_media (
                 request_id BIGINT NOT NULL,
                 media_uuid CHAR(36) NOT NULL,

@@ -9,6 +9,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import javax.sql.DataSource;
 import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class MatchingRequestIntegrationTest {
     @Autowired MatchingRequestService service;
     @Autowired JdbcTemplate jdbc;
+    @Autowired DataSource dataSource;
     UUID owner = UUID.randomUUID();
     UUID pet = UUID.randomUUID();
     UUID subject = UUID.randomUUID();
@@ -76,6 +79,36 @@ class MatchingRequestIntegrationTest {
         assertFalse(service.assign(expired.id(), UUID.randomUUID(), UUID.randomUUID()));
         assertTrue(service.expire(expired.id()));
         assertEquals("EXPIRED", service.find(owner, expired.id()).orElseThrow().status());
+    }
+
+    @Test void assignmentWaitingForLockCannotSucceedAfterExpiration() throws Exception {
+        assertExpiredWhileWaitingForLock(false);
+    }
+
+    @Test void cancellationWaitingForLockCannotSucceedAfterExpiration() throws Exception {
+        assertExpiredWhileWaitingForLock(true);
+    }
+
+    private void assertExpiredWhileWaitingForLock(boolean cancel) throws Exception {
+        MatchingRequest request = service.create(input("wait-for-lock", pet));
+        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) + INTERVAL 3 SECOND WHERE uuid = ?", request.id().toString());
+        var executor = Executors.newSingleThreadExecutor();
+        try (var connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("SELECT id FROM consultation_request WHERE uuid = ? FOR UPDATE")) {
+                lock.setString(1, request.id().toString());
+                try (var result = lock.executeQuery()) { assertTrue(result.next()); }
+            }
+            var update = executor.submit(() -> cancel ? service.cancel(owner, request.id()) : service.assign(request.id(), UUID.randomUUID(), UUID.randomUUID()));
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (jdbc.queryForObject("SELECT COUNT(*) FROM performance_schema.data_lock_waits", Integer.class) == 0 && System.nanoTime() < deadline) Thread.sleep(25);
+            assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM performance_schema.data_lock_waits", Integer.class) > 0, "상태 변경이 행 잠금을 기다려야 합니다");
+            while (Boolean.FALSE.equals(jdbc.queryForObject("SELECT UTC_TIMESTAMP(6) >= expire_at FROM consultation_request WHERE uuid = ?", Boolean.class, request.id().toString())) && System.nanoTime() < deadline) Thread.sleep(25);
+            assertTrue(jdbc.queryForObject("SELECT UTC_TIMESTAMP(6) >= expire_at FROM consultation_request WHERE uuid = ?", Boolean.class, request.id().toString()));
+            connection.commit();
+            assertFalse(update.get(10, TimeUnit.SECONDS));
+            assertEquals("MATCHING", service.find(owner, request.id()).orElseThrow().status());
+        } finally { executor.shutdownNow(); }
     }
 
     @Test void concurrentAssignmentsHaveOneWinner() throws Exception {
