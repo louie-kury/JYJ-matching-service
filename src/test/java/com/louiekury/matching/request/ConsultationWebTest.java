@@ -95,6 +95,41 @@ class ConsultationWebTest {
             .andExpect(status().isBadRequest());
         verifyNoInteractions(store, verifier);
     }
+    @Test void stringEmergencyIsRejected() throws Exception {
+        rejected(BODY.replace("\"isEmergency\":false", "\"isEmergency\":\"false\""));
+    }
+    @Test void numericOneEmergencyIsRejected() throws Exception {
+        rejected(BODY.replace("\"isEmergency\":false", "\"isEmergency\":1"));
+    }
+    @Test void numericZeroEmergencyIsRejected() throws Exception {
+        rejected(BODY.replace("\"isEmergency\":false", "\"isEmergency\":0"));
+    }
+    @Test void fractionalEmergencyIsRejected() throws Exception {
+        rejected(BODY.replace("\"isEmergency\":false", "\"isEmergency\":1.5"));
+    }
+    @Test void stringLatitudeIsRejected() throws Exception {
+        rejected(BODY.replace("\"latitude\":37.5", "\"latitude\":\"37.5\""));
+    }
+    @Test void stringLongitudeIsRejected() throws Exception {
+        rejected(BODY.replace("\"longitude\":127.0", "\"longitude\":\"127.0\""));
+    }
+
+    @Test void omittedMediaIdsAreAccepted() throws Exception { acceptsMediaInput(BODY); }
+    @Test void nullMediaIdsAreAccepted() throws Exception {
+        acceptsMediaInput(BODY.replace("\"channel\":\"CHAT\"", "\"mediaIds\":null,\"channel\":\"CHAT\""));
+    }
+    @Test void emptyMediaIdsAreAccepted() throws Exception {
+        acceptsMediaInput(BODY.replace("\"channel\":\"CHAT\"", "\"mediaIds\":[],\"channel\":\"CHAT\""));
+    }
+    private void acceptsMediaInput(String body) throws Exception {
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(OWNER);
+        var now = Instant.parse("2026-12-07T00:00:00Z");
+        when(store.createOrGet(any())).thenReturn(MatchingRequest.of(REQUEST, OWNER, PET, SUBJECT, "key", "CHAT", false,
+            new BigDecimal("37.5"), new BigDecimal("127.0"), "상담 요청", List.of(), "MATCHING", now, now.plusSeconds(60), null, null));
+        mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
+            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated());
+        verify(store).createOrGet(any());
+    }
     @Test void invalidLatitudeIsRejected() throws Exception { rejected(BODY.replace("37.5", "90.000001")); }
     @Test void excessiveCoordinatePrecisionIsRejected() throws Exception { rejected(BODY.replace("37.5", "37.1234567")); }
     @Test void missingEmergencyFlagIsRejected() throws Exception { rejected(BODY.replace("\"isEmergency\":false,", "")); }
@@ -110,7 +145,8 @@ class ConsultationWebTest {
     }
     private void rejected(String body) throws Exception {
         mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
-            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest());
+            .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
         verifyNoInteractions(store, verifier);
     }
 }
