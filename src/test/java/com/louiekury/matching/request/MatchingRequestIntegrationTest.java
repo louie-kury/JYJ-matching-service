@@ -1,0 +1,119 @@
+package com.louiekury.matching.request;
+
+import com.louiekury.matching.request.application.IdempotencyConflictException;
+import com.louiekury.matching.request.application.MatchingRequest;
+import com.louiekury.matching.request.application.MatchingRequestInput;
+import com.louiekury.matching.request.application.MatchingRequestService;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.CountDownLatch;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import static org.junit.jupiter.api.Assertions.*;
+
+@EnabledIfEnvironmentVariable(named = "MATCHING_DB_INTEGRATION", matches = "true")
+@SpringBootTest(properties = "spring.autoconfigure.exclude=")
+class MatchingRequestIntegrationTest {
+    @Autowired MatchingRequestService service;
+    @Autowired JdbcTemplate jdbc;
+    UUID owner = UUID.randomUUID();
+    UUID pet = UUID.randomUUID();
+    UUID subject = UUID.randomUUID();
+    UUID media = UUID.randomUUID();
+
+    @AfterEach void clear() {
+        jdbc.update("DELETE FROM request_media WHERE request_id IN (SELECT id FROM consultation_request WHERE caregiver_uuid = ?)", owner.toString());
+        jdbc.update("DELETE FROM consultation_request WHERE caregiver_uuid = ?", owner.toString());
+    }
+
+    MatchingRequestInput input(String key, UUID petId) {
+        return new MatchingRequestInput(owner, petId, subject, key, "CHAT", false,
+            new BigDecimal("37.5"), new BigDecimal("127.0"), "아파요", List.of(media));
+    }
+
+    @Test void savesAndReadsRequestOnlyForOwner() {
+        MatchingRequest saved = service.create(input("request-1", pet));
+        MatchingRequest read = service.find(owner, saved.id()).orElseThrow();
+        assertEquals(List.of(media), read.mediaIds());
+        assertNull(read.veterinarianId());
+        assertEquals("MATCHING", read.status());
+        assertEquals(Duration.ofSeconds(60), Duration.between(read.requestedAt(), read.expiresAt()));
+        assertEquals(500, jdbc.queryForObject("SELECT search_radius_m FROM consultation_request WHERE uuid = ?", Integer.class, saved.id().toString()));
+        assertTrue(service.find(UUID.randomUUID(), saved.id()).isEmpty());
+    }
+
+    @Test void retriesReturnSameRequestAndDifferentInputConflicts() {
+        MatchingRequest first = service.create(input("request-1", pet));
+        assertEquals(first.id(), service.create(input("request-1", pet)).id());
+        assertThrows(IdempotencyConflictException.class, () -> service.create(input("request-1", UUID.randomUUID())));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM consultation_request WHERE caregiver_uuid = ?", Integer.class, owner.toString()));
+    }
+
+    @Test void idempotencyKeysAreCaseSensitive() {
+        assertNotEquals(service.create(input("Key", pet)).id(), service.create(input("key", pet)).id());
+    }
+
+    @Test void invalidCoordinatesAndLongSymptomAreRejected() {
+        MatchingRequestInput base = input("request-1", pet);
+        assertThrows(IllegalArgumentException.class, () -> service.create(new MatchingRequestInput(owner, pet, subject, "x", "CHAT", false, new BigDecimal("90.1"), base.longitude(), null, List.of())));
+        assertThrows(IllegalArgumentException.class, () -> service.create(new MatchingRequestInput(owner, pet, subject, "x", "CHAT", false, base.latitude(), base.longitude(), "a".repeat(201), List.of())));
+    }
+
+    @Test void cancelledOrExpiredRequestCannotBeAssigned() {
+        MatchingRequest cancelled = service.create(input("cancel", pet));
+        assertFalse(service.cancel(UUID.randomUUID(), cancelled.id()));
+        assertTrue(service.cancel(owner, cancelled.id()));
+        assertFalse(service.assign(cancelled.id(), UUID.randomUUID(), UUID.randomUUID()));
+        MatchingRequest expired = service.create(input("expire", pet));
+        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE uuid = ?", expired.id().toString());
+        assertFalse(service.assign(expired.id(), UUID.randomUUID(), UUID.randomUUID()));
+        assertTrue(service.expire(expired.id()));
+        assertEquals("EXPIRED", service.find(owner, expired.id()).orElseThrow().status());
+    }
+
+    @Test void concurrentAssignmentsHaveOneWinner() throws Exception {
+        MatchingRequest request = service.create(input("race", pet));
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            var first = executor.submit(() -> { start.await(); return service.assign(request.id(), UUID.randomUUID(), UUID.randomUUID()); });
+            var second = executor.submit(() -> { start.await(); return service.assign(request.id(), UUID.randomUUID(), UUID.randomUUID()); });
+            start.countDown();
+            assertNotEquals(first.get(), second.get());
+            assertEquals("MATCHED", service.find(owner, request.id()).orElseThrow().status());
+        } finally { executor.shutdownNow(); }
+    }
+
+    @Test void cancelAndAssignmentCannotBothWin() throws Exception {
+        MatchingRequest request = service.create(input("cancel-race", pet));
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            var cancel = executor.submit(() -> { start.await(); return service.cancel(owner, request.id()); });
+            var assign = executor.submit(() -> { start.await(); return service.assign(request.id(), UUID.randomUUID(), UUID.randomUUID()); });
+            start.countDown();
+            assertNotEquals(cancel.get(), assign.get());
+            String status = service.find(owner, request.id()).orElseThrow().status();
+            assertTrue(status.equals("CANCELLED") || status.equals("MATCHED"));
+        } finally { executor.shutdownNow(); }
+    }
+
+    @Test void concurrentRetriesCreateOneRequest() throws Exception {
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            var first = executor.submit(() -> { start.await(); return service.create(input("retry", pet)); });
+            var second = executor.submit(() -> { start.await(); return service.create(input("retry", pet)); });
+            start.countDown();
+            assertEquals(first.get().id(), second.get().id());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM consultation_request WHERE caregiver_uuid = ?", Integer.class, owner.toString()));
+        } finally { executor.shutdownNow(); }
+    }
+}
