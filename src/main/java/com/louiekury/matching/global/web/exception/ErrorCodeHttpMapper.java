@@ -12,6 +12,7 @@ public final class ErrorCodeHttpMapper {
         return switch (code) {
             case STATE_CONFLICT, IDEMPOTENCY_CONFLICT -> HttpStatus.CONFLICT;
             case VALIDATION_ERROR -> HttpStatus.BAD_REQUEST;
+            case NOT_FOUND -> HttpStatus.NOT_FOUND;
             case AUTHENTICATION_REQUIRED -> HttpStatus.UNAUTHORIZED;
             case UPSTREAM_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
         };
