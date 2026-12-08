@@ -1,6 +1,9 @@
 package com.louiekury.matching.global.web.exception;
 
+import com.louiekury.matching.request.application.exception.IdempotencyConflictException;
+
 import com.louiekury.matching.global.web.response.ApiResponse;
+import com.louiekury.matching.shared.exception.ErrorCode;
 import com.louiekury.matching.shared.exception.BusinessException;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -30,6 +33,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(status)
             .body(ApiResponse.error(code.name(),
                 status.is5xxServerError() ? code.getMessage() : exception.getMessage()));
+    }
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<ApiResponse<Void>> handleIdempotencyConflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(ApiResponse.error(ErrorCode.IDEMPOTENCY_CONFLICT.name(), ErrorCode.IDEMPOTENCY_CONFLICT.getMessage()));
     }
 
     @ExceptionHandler(ConstraintViolationException.class)

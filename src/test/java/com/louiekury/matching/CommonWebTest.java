@@ -4,6 +4,9 @@ import com.louiekury.matching.global.web.response.ApiResponse;
 import com.louiekury.matching.shared.exception.BusinessException;
 import com.louiekury.matching.shared.exception.ErrorCode;
 import jakarta.validation.Valid;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,7 +37,12 @@ class CommonWebTest {
             return new TestController();
         }
     }
-    record Input(@NotBlank String name) {
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    static class Input {
+        @NotBlank
+        private String name;
     }
     @RestController
     static class TestController {
@@ -44,7 +52,7 @@ class CommonWebTest {
         }
         @PostMapping("/test/input")
         ApiResponse<String> input(@Valid @RequestBody Input input) {
-            return ApiResponse.success(input.name());
+            return ApiResponse.success(input.getName());
         }
         @GetMapping("/test/conflict")
         ApiResponse<String> conflict() {
@@ -64,6 +72,12 @@ class CommonWebTest {
         mvc.perform(get("/test/success"))
             .andExpect(status().isOk())
             .andExpect(content().json("{\"data\":\"ok\"}", true));
+    }
+    @Test
+    void validInputReturnsName() throws Exception {
+        mvc.perform(post("/test/input").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"loui\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data").value("loui"));
     }
     @Test
     void invalidInputReturns400() throws Exception {

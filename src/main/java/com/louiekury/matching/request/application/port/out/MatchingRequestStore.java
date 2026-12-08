@@ -1,4 +1,7 @@
-package com.louiekury.matching.request.application;
+package com.louiekury.matching.request.application.port.out;
+
+import com.louiekury.matching.request.application.port.in.dto.MatchingRequest;
+import com.louiekury.matching.request.application.port.in.dto.MatchingRequestInput;
 
 import java.util.Optional;
 import java.util.UUID;
