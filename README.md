@@ -36,6 +36,8 @@ MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. �
 ## 상담 신청 API 구현 현황
 
 - `POST /api/consultations`의 입력 검사와 저장 연결은 부분 구현 상태입니다. Bearer 형식의 `Authorization`과 `Idempotency-Key`가 필요합니다.
-- 인증, 반려동물 소유권, 진료 과목 확인은 실제 서비스와 연동되지 않았습니다. 현재 기본 검증기는 유효한 신청에도 503을 반환하며 요청을 저장하지 않습니다.
+- Gateway가 전달한 `X-Account-Id`와 `X-Internal-Token`을 검증하고, Bearer 토큰의 보호자 식별자가 일치하는지 확인합니다. 이후 동일한 Bearer 토큰으로 Gateway의 `GET /pet-service/api/pets/{petId}`를 호출합니다. Bearer 토큰 자체의 유효성은 Gateway에서 확인해야 합니다.
+- 인증과 반려동물 확인에는 환경 변수 `MATCHING_AUTH_INTERNAL_TOKEN_SECRET`과 `MATCHING_GATEWAY_BASE_URL`이 필요합니다. 비밀값은 Gateway 내부 토큰 서명 설정과 일치해야 하며 UTF-8 기준 32바이트 이상이어야 합니다. Gateway 주소는 신뢰할 수 있는 HTTPS 기본 주소로 설정합니다. 단일 `test` 프로필의 `127.0.0.1`에 한해서만 HTTP를 허용합니다.
+- Gateway 매칭 라우트 활성화와 실제 Gateway·Pet 연동은 아직 검증되지 않았습니다. 진료 과목 검증 연동이 준비되지 않아 인증과 반려동물 확인에 성공하더라도 503을 반환하고 신청을 저장하지 않습니다.
 - 이미지 첨부는 아직 지원하지 않습니다. `mediaIds`는 생략하거나 `null`, 빈 배열로 보낼 수 있습니다.
 - 향후 검증을 통과해 저장되면 응답의 `requestId`는 매칭 요청의 UUID입니다. 실제 상담의 ID가 아니며, 상담 서비스와의 ID 연결은 아직 구현되지 않았습니다.

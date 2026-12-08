@@ -1,0 +1,167 @@
+package com.louiekury.matching.request;
+
+import com.louiekury.matching.request.adapter.out.client.UnavailableConsultationRequestVerifier;
+import com.louiekury.matching.shared.exception.BusinessException;
+import com.louiekury.matching.shared.exception.ErrorCode;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.JWSObject;
+import com.nimbusds.jose.Payload;
+import com.nimbusds.jose.crypto.MACSigner;
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import static org.junit.jupiter.api.Assertions.*;
+
+class MatchingIdentityVerifierTest {
+    private static final String SECRET = "test-only-secret-0123456789abcdef";
+    private static final UUID OWNER = UUID.fromString("11111111-1111-4111-8111-111111111111");
+    private static final UUID OTHER = UUID.fromString("33333333-3333-4333-8333-333333333333");
+    private static final UUID PET = UUID.fromString("22222222-2222-4222-8222-222222222222");
+    private static final UUID SUBJECT = UUID.fromString("44444444-4444-4444-8444-444444444444");
+    private final AtomicInteger status = new AtomicInteger(200);
+    private final AtomicInteger calls = new AtomicInteger();
+    private final AtomicReference<String> forwarded = new AtomicReference<>();
+    private final AtomicReference<String> path = new AtomicReference<>();
+    private HttpServer gateway;
+
+    @BeforeEach void startGateway() throws Exception {
+        gateway = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        gateway.createContext("/", exchange -> {
+            calls.incrementAndGet();
+            forwarded.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            path.set(exchange.getRequestURI().getPath());
+            exchange.sendResponseHeaders(status.get(), -1);
+            exchange.close();
+        });
+        gateway.start();
+    }
+    @AfterEach void stopGateway() { gateway.stop(0); }
+
+    private String token(UUID owner, long issued, long expires, String audience, String signingSecret) throws Exception {
+        String claims = "{\"iss\":\"gateway\",\"sub\":\"" + owner + "\",\"accountId\":\"" + owner
+            + "\",\"aud\":[\"" + audience + "\"],\"jti\":\"test-jti\",\"iat\":" + issued + ",\"exp\":" + expires + "}";
+        JWSObject jwt = new JWSObject(new JWSHeader(JWSAlgorithm.HS256), new Payload(claims));
+        jwt.sign(new MACSigner(signingSecret.getBytes(StandardCharsets.UTF_8)));
+        return jwt.serialize();
+    }
+    private String validToken() throws Exception {
+        long now = Instant.now().getEpochSecond();
+        return token(OWNER, now, now + 120, "matching-service", SECRET);
+    }
+    private String bearer(UUID owner) throws Exception {
+        long now = Instant.now().getEpochSecond();
+        return "Bearer " + token(owner, now, now + 120, "auth", SECRET);
+    }
+    private MockHttpServletRequest request(String internal, String authorization) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader("X-Account-Id", OWNER.toString());
+        request.addHeader("X-Internal-Token", internal);
+        request.addHeader("Authorization", authorization);
+        return request;
+    }
+    private UnavailableConsultationRequestVerifier verifier(MockHttpServletRequest request) {
+        return new UnavailableConsultationRequestVerifier(request, SECRET, "http://127.0.0.1:" + gateway.getAddress().getPort(), "test");
+    }
+    private void expect(ErrorCode code, MockHttpServletRequest request, String bearer) {
+        BusinessException exception = assertThrows(BusinessException.class, () -> verifier(request).verify(bearer, PET, SUBJECT));
+        assertEquals(code, exception.getErrorCode());
+    }
+
+    @Test void validIdentityAndPetStillFailClosedForUnimplementedSubject() throws Exception {
+        String bearer = bearer(OWNER);
+        expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), bearer), bearer);
+        assertEquals(1, calls.get());
+        assertEquals(bearer, forwarded.get());
+        assertEquals("/pet-service/api/pets/" + PET, path.get());
+    }
+    @Test void mismatchedBearerIdentityCannotReachPet() throws Exception {
+        String bearer = bearer(OTHER);
+        expect(ErrorCode.AUTHENTICATION_REQUIRED, request(validToken(), bearer), bearer);
+        assertEquals(0, calls.get());
+    }
+    @Test void forgedInternalSignatureCannotReachPet() throws Exception {
+        String bearer = bearer(OWNER);
+        long now = Instant.now().getEpochSecond();
+        String forged = token(OWNER, now, now + 120, "matching-service", "different-test-secret-0123456789");
+        expect(ErrorCode.AUTHENTICATION_REQUIRED, request(forged, bearer), bearer);
+        assertEquals(0, calls.get());
+    }
+    @Test void expiredInternalTokenCannotReachPet() throws Exception {
+        String bearer = bearer(OWNER);
+        long now = Instant.now().getEpochSecond();
+        expect(ErrorCode.AUTHENTICATION_REQUIRED, request(token(OWNER, now - 240, now - 120, "matching-service", SECRET), bearer), bearer);
+        assertEquals(0, calls.get());
+    }
+    @Test void wrongAudienceCannotReachPet() throws Exception {
+        String bearer = bearer(OWNER);
+        long now = Instant.now().getEpochSecond();
+        expect(ErrorCode.AUTHENTICATION_REQUIRED, request(token(OWNER, now, now + 120, "pet-service", SECRET), bearer), bearer);
+        assertEquals(0, calls.get());
+    }
+    @Test void duplicatedAuthorizationHeaderCannotReachPet() throws Exception {
+        String bearer = bearer(OWNER);
+        var request = request(validToken(), bearer);
+        request.addHeader("Authorization", bearer);
+        expect(ErrorCode.AUTHENTICATION_REQUIRED, request, bearer);
+        assertEquals(0, calls.get());
+    }
+    @Test void petNotFoundIsNotFound() throws Exception {
+        status.set(404);
+        String bearer = bearer(OWNER);
+        expect(ErrorCode.NOT_FOUND, request(validToken(), bearer), bearer);
+    }
+    @Test void gatewayAuthenticationFailureIsUnauthorized() throws Exception {
+        status.set(401);
+        String bearer = bearer(OWNER);
+        expect(ErrorCode.AUTHENTICATION_REQUIRED, request(validToken(), bearer), bearer);
+    }
+    @Test void plaintextGatewayInProductionIsRejected() throws Exception {
+        String bearer = bearer(OWNER);
+        var request = request(validToken(), bearer);
+        var verifier = new UnavailableConsultationRequestVerifier(request, SECRET, "http://127.0.0.1:" + gateway.getAddress().getPort(), "prod");
+        var error = assertThrows(BusinessException.class, () -> verifier.verify(bearer, PET, SUBJECT));
+        assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, error.getErrorCode());
+        assertEquals(0, calls.get());
+    }
+    @Test void gatewayFailureIsUnavailable() throws Exception {
+        status.set(503);
+        String bearer = bearer(OWNER);
+        expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), bearer), bearer);
+    }
+    @Test void stalledGatewayBodyDoesNotBlockRequest() throws Exception {
+        CountDownLatch releaseBody = new CountDownLatch(1);
+        gateway.createContext("/pet-service/api/pets/" + PET, exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write(1);
+            exchange.getResponseBody().flush();
+            try {
+                releaseBody.await(15, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        String authorization = bearer(OWNER);
+        var incoming = request(validToken(), authorization);
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> expect(ErrorCode.UPSTREAM_UNAVAILABLE, incoming, authorization));
+        } finally {
+            releaseBody.countDown();
+        }
+    }
+
+}
