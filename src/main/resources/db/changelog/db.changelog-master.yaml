@@ -1,3 +1,5 @@
 databaseChangeLog:
   - include:
       file: db/changelog/001-matching-request.yaml
+  - include:
+      file: db/changelog/002-medical-subject.yaml

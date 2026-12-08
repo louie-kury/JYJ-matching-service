@@ -1,0 +1,27 @@
+databaseChangeLog:
+  - changeSet:
+      id: 003-medical-subject
+      author: matching-service
+      changes:
+        - sql:
+            sql: |
+              CREATE TABLE medical_subject (
+                id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                uuid CHAR(36) NOT NULL,
+                name VARCHAR(100) NOT NULL,
+                CONSTRAINT uk_subject_uuid UNIQUE (uuid),
+                CONSTRAINT uk_subject_name UNIQUE (name)
+              ) ENGINE=InnoDB;
+  - changeSet:
+      id: 004-medical-subject-seed
+      author: matching-service
+      changes:
+        - sql:
+            sql: |
+              INSERT INTO medical_subject (uuid, name) VALUES
+                ('c642b014-4e47-4df8-ad99-40d4e4bd0001', '내과'),
+                ('c642b014-4e47-4df8-ad99-40d4e4bd0002', '외과'),
+                ('c642b014-4e47-4df8-ad99-40d4e4bd0003', '피부과'),
+                ('c642b014-4e47-4df8-ad99-40d4e4bd0004', '안과'),
+                ('c642b014-4e47-4df8-ad99-40d4e4bd0005', '치과'),
+                ('c642b014-4e47-4df8-ad99-40d4e4bd0006', '기타');

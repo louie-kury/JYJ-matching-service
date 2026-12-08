@@ -44,26 +44,46 @@ public class UnavailableConsultationRequestVerifier implements ConsultationReque
 
     @Override
     public UUID verify(String authorization, UUID petId, UUID medicalSubjectId) {
-        if (key.length < 32 || gatewayBaseUrl.isBlank()) {
+
+        if (gatewayBaseUrl.isBlank()) {
             throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
         }
+
+        UUID caregiverId = authenticate(authorization);
+
+        verifyPet(authorization, petId);
+
+        // 진료 과목 검증은 이슈 #9에서 연결합니다.
+        throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
+    }
+
+    @Override
+    public UUID authenticate(String authorization) {
+
+        if (key.length < 32) {
+            throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
+        }
+
         String accountId = singleHeader("X-Account-Id");
         String internalToken = singleHeader("X-Internal-Token");
         String bearer = singleHeader("Authorization");
+
         if (accountId == null || internalToken == null || bearer == null || !bearer.equals(authorization)
             || bearer.length() > 8192 || internalToken.length() > 8192 || !bearer.matches("(?i)^Bearer [^\\s]+$")) {
             throw new BusinessException(ErrorCode.AUTHENTICATION_REQUIRED);
         }
-        UUID caregiverId = verifyIdentity(accountId, internalToken, bearer.substring(7));
-        verifyPet(bearer, petId);
-        // 진료 과목 검증 계약이 준비되기 전에는 신청을 저장하지 않습니다.
-        throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
+
+        return verifyIdentity(accountId, internalToken, bearer.substring(7));
     }
 
     private String singleHeader(String name) {
+
         var values = request.getHeaders(name);
+
         if (values == null || !values.hasMoreElements()) return null;
+
         String value = values.nextElement();
+
         return values.hasMoreElements() || value == null || value.isBlank() || value.indexOf(',') >= 0 ? null : value;
     }
 
