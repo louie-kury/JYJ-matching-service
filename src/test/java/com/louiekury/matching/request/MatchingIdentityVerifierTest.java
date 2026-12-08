@@ -12,6 +12,9 @@ import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -137,4 +140,28 @@ class MatchingIdentityVerifierTest {
         String bearer = bearer(OWNER);
         expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), bearer), bearer);
     }
+    @Test void stalledGatewayBodyDoesNotBlockRequest() throws Exception {
+        CountDownLatch releaseBody = new CountDownLatch(1);
+        gateway.createContext("/pet-service/api/pets/" + PET, exchange -> {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write(1);
+            exchange.getResponseBody().flush();
+            try {
+                releaseBody.await(15, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        String authorization = bearer(OWNER);
+        var incoming = request(validToken(), authorization);
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> expect(ErrorCode.UPSTREAM_UNAVAILABLE, incoming, authorization));
+        } finally {
+            releaseBody.countDown();
+        }
+    }
+
 }

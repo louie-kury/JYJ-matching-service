@@ -116,7 +116,11 @@ public class UnavailableConsultationRequestVerifier implements ConsultationReque
             URI target = base.resolve("/pet-service/api/pets/" + petId);
             HttpRequest outbound = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(3))
                 .header("Authorization", authorization).GET().build();
-            int status = client.send(outbound, HttpResponse.BodyHandlers.discarding()).statusCode();
+            var response = client.send(outbound, HttpResponse.BodyHandlers.ofInputStream());
+            int status;
+            try (var body = response.body()) {
+                status = response.statusCode();
+            }
             if (status == 404) throw new BusinessException(ErrorCode.NOT_FOUND);
             if (status == 401) throw new BusinessException(ErrorCode.AUTHENTICATION_REQUIRED);
             if (status != 200) throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
