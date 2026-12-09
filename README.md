@@ -28,6 +28,7 @@ CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지
 
 | 권장 등록 위치 | 이름 | 용도 |
 | --- | --- | --- |
+| Variables | `EUREKA_SERVER_URL` | 해당 환경의 Eureka 서버 주소. 컨테이너에서 접근 가능한 URL을 지정 |
 | Variables | `MATCHING_DB_URL` | 인증 정보가 없는 MySQL JDBC URL |
 | Variables | `MATCHING_DB_USERNAME` | 매칭 DB 사용자 |
 | Secrets | `MATCHING_DB_PASSWORD` | 매칭 DB 비밀번호 |
