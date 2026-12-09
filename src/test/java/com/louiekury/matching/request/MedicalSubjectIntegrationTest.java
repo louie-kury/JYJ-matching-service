@@ -1,8 +1,8 @@
 package com.louiekury.matching.request;
 
-import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import com.louiekury.matching.request.application.port.in.GetMedicalSubjectsUseCase;
-import com.louiekury.matching.request.application.port.in.dto.MedicalSubjectResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,10 +18,16 @@ class MedicalSubjectIntegrationTest {
     @Autowired JdbcTemplate jdbc;
 
     @Test void initialSubjectsHaveStableIdsAndNames() {
-        var all = subjects.getMedicalSubjects();
-        assertTrue(all.stream().anyMatch(s -> s.getMedicalSubjectId().equals("c642b014-4e47-4df8-ad99-40d4e4bd0001") && s.getName().equals("내과")));
-        assertTrue(all.stream().map(MedicalSubjectResult::getName).toList()
-            .containsAll(List.of("내과", "외과", "피부과", "안과", "치과", "기타")));
+        var actual = subjects.getMedicalSubjects().stream().collect(Collectors.toMap(
+            subject -> subject.getMedicalSubjectId(), subject -> subject.getName()));
+        var expected = Map.of(
+            "c642b014-4e47-4df8-ad99-40d4e4bd0001", "내과",
+            "c642b014-4e47-4df8-ad99-40d4e4bd0002", "외과",
+            "c642b014-4e47-4df8-ad99-40d4e4bd0003", "피부과",
+            "c642b014-4e47-4df8-ad99-40d4e4bd0004", "안과",
+            "c642b014-4e47-4df8-ad99-40d4e4bd0005", "치과",
+            "c642b014-4e47-4df8-ad99-40d4e4bd0006", "기타");
+        expected.forEach((id, name) -> assertEquals(name, actual.get(id), id));
     }
 
     @Test void duplicateUuidIsRejected() {
