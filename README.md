@@ -18,6 +18,9 @@ Java 17과 MySQL이 필요합니다. 데이터베이스를 미리 만든 뒤 다
 
 서비스 검색에는 Eureka 클라이언트를 사용합니다. `EUREKA_SERVER_URL`로 Eureka 서버 주소를 설정하며, 생략하면 `http://localhost:8761/eureka/`를 사용합니다. `EUREKA_PREFER_IP_ADDRESS`는 IP 주소 우선 등록 여부이며 기본값은 `true`입니다. 실제 Eureka 등록 및 Gateway를 통한 호출은 아직 검증되지 않았습니다.
 
+
+API 문서는 기본적으로 비활성화됩니다. 개발 환경에서 `SWAGGER_ENABLED=true`와 `SWAGGER_API_DOCS_PATH=/api/docs`를 설정하면 문서를 활성화하고 경로를 지정합니다. 실제 Gateway 경유 문서 조회는 별도 확인이 필요합니다.
+
 ## GitHub Actions 배포
 
 `dev`에 푸시하면 개발 Windows 러너에, `main`에 푸시하면 운영 EC2에 배포합니다. 각 브랜치에서 테스트를 통과한 실행 JAR를 이미지로 게시하고 해당 커밋 SHA 태그로 배포합니다. `develop` 푸시는 개발 이미지만 게시합니다.
