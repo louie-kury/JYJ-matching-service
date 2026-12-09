@@ -16,6 +16,8 @@ Java 17과 MySQL이 필요합니다. 데이터베이스를 미리 만든 뒤 다
 
 기본 포트는 8080입니다. 스키마는 Liquibase 변경 이력으로 관리하며, Hibernate의 자동 스키마 변경은 사용하지 않습니다. 매칭 요청과 미디어 식별자 테이블을 생성합니다.
 
+서비스 검색에는 Eureka 클라이언트를 사용합니다. `EUREKA_SERVER_URL`로 Eureka 서버 주소를 설정하며, 생략하면 `http://localhost:8761/eureka/`를 사용합니다. `EUREKA_PREFER_IP_ADDRESS`는 IP 주소 우선 등록 여부이며 기본값은 `true`입니다. 실제 Eureka 등록 및 Gateway를 통한 호출은 아직 검증되지 않았습니다.
+
 ## 빌드와 검사
 
 ```bash
@@ -33,12 +35,17 @@ Java 17과 MySQL이 필요합니다. 데이터베이스를 미리 만든 뒤 다
 
 MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. 위 접속 환경 변수와 `MATCHING_DB_INTEGRATION=true`를 설정한 후 `./gradlew test --tests '*MatchingRequestIntegrationTest'`를 실행합니다. 테스트는 해당 DB에 스키마와 검증 데이터를 생성합니다.
 
+## 진료 과목 검증
+
+- 공통 ERD에서 진료 과목은 `svc_care.medical_subject`에 속합니다. 매칭 서비스의 진료 과목 조회·검증 연동 계약은 아직 준비되지 않았습니다.
+- 진료 과목 연동이 준비되기 전에는 정상 신청도 503을 반환하고 저장하지 않습니다. 실제 Gateway·Pet 및 진료 과목 서비스 연동은 검증되지 않았습니다.
+
 ## 상담 신청 API 구현 현황
 
 - `POST /api/consultations`의 입력 검사와 저장 연결은 부분 구현 상태입니다. Bearer 형식의 `Authorization`과 `Idempotency-Key`가 필요합니다.
 - Gateway가 전달한 `X-Account-Id`와 `X-Internal-Token`을 검증하고, Bearer 토큰의 보호자 식별자가 일치하는지 확인합니다. 이후 동일한 Bearer 토큰으로 Gateway의 `GET /pet-service/api/pets/{petId}`를 호출합니다. Bearer 토큰 자체의 유효성은 Gateway에서 확인해야 합니다.
 - 인증과 반려동물 확인에는 환경 변수 `MATCHING_AUTH_INTERNAL_TOKEN_SECRET`과 `MATCHING_GATEWAY_BASE_URL`이 필요합니다. 비밀값은 Gateway 내부 토큰 서명 설정과 일치해야 하며 UTF-8 기준 32바이트 이상이어야 합니다. Gateway 주소는 신뢰할 수 있는 HTTPS 기본 주소로 설정합니다. 단일 `test` 프로필의 `127.0.0.1`에 한해서만 HTTP를 허용합니다.
-- Gateway 매칭 라우트 활성화와 실제 Gateway·Pet 연동은 아직 검증되지 않았습니다. 진료 과목 검증 연동이 준비되지 않아 인증과 반려동물 확인에 성공하더라도 503을 반환하고 신청을 저장하지 않습니다.
+- Gateway 매칭 라우트 활성화와 실제 Gateway·Pet 연동은 아직 검증되지 않았습니다. 인증과 반려동물 확인에 성공하더라도 진료 과목 검증 연동 전에는 503을 반환하고 신청을 저장하지 않습니다.
 - 이미지 첨부는 아직 지원하지 않습니다. `mediaIds`는 생략하거나 `null`, 빈 배열로 보낼 수 있습니다.
 - 향후 검증을 통과해 저장되면 응답의 `requestId`는 매칭 요청의 UUID입니다. 실제 상담의 ID가 아니며, 상담 서비스와의 ID 연결은 아직 구현되지 않았습니다.
 
