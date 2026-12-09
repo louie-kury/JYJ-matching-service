@@ -5,11 +5,45 @@ spring:
     url: ${MYSQL_URL:${MATCHING_DB_URL}}
     username: ${MYSQL_USERNAME:${MATCHING_DB_USERNAME}}
     password: ${MYSQL_PASSWORD:${MATCHING_DB_PASSWORD}}
+    hikari:
+      data-source-properties:
+        connectionTimeZone: '+09:00'
+        forceConnectionTimeZoneToSession: true
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: Asia/Seoul
+      hibernate.type.java_time_use_direct_jdbc: true
   liquibase:
     change-log: classpath:db/changelog/db.changelog-master.yaml
+
+  jackson:
+    time-zone: Asia/Seoul
+    mapper:
+      allow-coercion-of-scalars: false
+    deserialization:
+      use-big-decimal-for-floats: true
+      fail-on-unknown-properties: true
+
+logging:
+  pattern:
+    dateformat: yyyy-MM-dd'T'HH:mm:ss.SSSXXX,Asia/Seoul
+
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
+    path: ${SWAGGER_API_DOCS_PATH:/v3/api-docs}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+  override-with-generic-response: false
 
 eureka:
   client:
