@@ -52,3 +52,10 @@ MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. �
 ## 진료과목 목록
 
 `GET /api/medical-subjects`는 Gateway 내부 인증과 Bearer 토큰이 필요하며 `data` 배열에 `medicalSubjectId`(UUID)와 `name`을 반환합니다. 최초 데이터는 내과, 외과, 피부과, 안과, 치과, 기타입니다. 과목의 사용 중지 및 관리 기능은 아직 없습니다. 상담 신청 시 과목 검증 연결은 #9에서 진행하며 이 API만으로 신청이 가능해지는 것은 아닙니다. 실제 Gateway와 DB 연동은 별도 검증이 필요합니다.
+
+
+## 기존 배포 스키마와 진료과목 이관
+
+배포 초기 SQL의 `consultation_request` 구조가 감지되면 Liquibase는 기존 테이블을 보존하고 멱등성 키와 신규 요청에 필요한 스키마 호환성을 추가합니다. 기존 내과·피부과 참조는 매칭 과목 UUID로 변환합니다. 기존 요청·다른 식별자는 변경하지 않습니다. 배포 샘플의 요청·동물·수의사 식별자는 UUID 형식이 아니므로 해당 샘플을 현재 서비스의 UUID 기반 조회로 읽을 수는 없습니다. 실제 데이터 이관 전에는 관련 서비스의 식별자와 배포 스키마·변경 이력을 별도로 확인해야 합니다.
+
+배포 초기 SQL에서 시작한 전용 테스트 DB를 준비한 뒤 `MATCHING_DB_INTEGRATION=true`, `MATCHING_LEGACY_FIXTURE=true` 및 DB 접속 설정으로 `./gradlew test --tests '*LegacySubjectMigrationTest' --tests '*MatchingRequestIntegrationTest'`를 실행합니다. 이 검사는 기존 샘플 요청의 과목과 상태를 확인하고 신규 저장 동작을 검사합니다. 공유 DB나 운영 DB에서 실행하지 않습니다.

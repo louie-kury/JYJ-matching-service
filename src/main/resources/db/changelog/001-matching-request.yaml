@@ -2,6 +2,11 @@ databaseChangeLog:
   - changeSet:
       id: 001-matching-request
       author: matching-service
+      preConditions:
+        - onFail: MARK_RAN
+        - sqlCheck:
+            expectedResult: 0
+            sql: SELECT CASE WHEN (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'consultation_request' AND column_name IN ('geohash','si','gu')) = 3 AND (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'consultation_request' AND column_name = 'idempotency_key') = 0 AND (SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema = DATABASE() AND table_name = 'consultation_request' AND constraint_name = 'chk_request_status' AND constraint_type = 'CHECK') = 1 THEN 1 ELSE 0 END
       changes:
         - sql:
             sql: |

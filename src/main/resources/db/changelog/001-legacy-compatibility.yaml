@@ -1,0 +1,26 @@
+databaseChangeLog:
+  - changeSet:
+      id: 002a-legacy-request-compatibility
+      author: matching-service
+      preConditions:
+        - onFail: MARK_RAN
+        - and:
+            - columnExists:
+                tableName: consultation_request
+                columnName: geohash
+            - not:
+                - columnExists:
+                    tableName: consultation_request
+                    columnName: idempotency_key
+      changes:
+        - sql:
+            sql: |
+              ALTER TABLE consultation_request
+                ADD COLUMN idempotency_key VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_as_cs NULL,
+                ADD CONSTRAINT uk_request_idempotency UNIQUE (caregiver_uuid, idempotency_key),
+                MODIFY geohash VARCHAR(12) NULL,
+                MODIFY region VARCHAR(50) NULL,
+                MODIFY si VARCHAR(50) NULL,
+                MODIFY gu VARCHAR(50) NULL,
+                DROP CHECK chk_request_status,
+                ADD CONSTRAINT chk_request_status CHECK (status IN ('REQUESTED', 'MATCHING', 'ASSIGNED', 'MATCHED', 'EXPIRED', 'CANCELLED', 'NO_VET'));
