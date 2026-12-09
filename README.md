@@ -16,7 +16,7 @@ Java 17과 MySQL이 필요합니다. 데이터베이스를 미리 만든 뒤 다
 
 기본 포트는 8080입니다. 스키마는 Liquibase 변경 이력으로 관리하며, Hibernate의 자동 스키마 변경은 사용하지 않습니다. 매칭 요청과 미디어 식별자 테이블을 생성합니다.
 
-서비스 검색에는 Eureka 클라이언트를 사용합니다. `EUREKA_SERVER_URL`로 Eureka 서버 주소를 설정하며, 생략하면 `http://localhost:8761/eureka/`를 사용합니다. `EUREKA_PREFER_IP_ADDRESS`는 IP 주소 우선 등록 여부이며 기본값은 `true`입니다. 실제 Eureka 등록 및 Gateway를 통한 호출은 아직 검증되지 않았습니다.
+서비스 검색에는 Eureka 클라이언트를 사용합니다. `EUREKA_SERVER_URL`로 Eureka 서버 주소를 설정하며, 생략하면 `http://192.168.10.137:8761/eureka/`를 사용합니다. `EUREKA_PREFER_IP_ADDRESS`는 IP 주소 우선 등록 여부이며 기본값은 `true`입니다. 실제 Eureka 등록 및 Gateway를 통한 호출은 아직 검증되지 않았습니다.
 
 
 API 문서는 기본적으로 비활성화됩니다. 개발 환경에서 `SWAGGER_ENABLED=true`와 `SWAGGER_API_DOCS_PATH=/api/docs`를 설정하면 문서를 활성화하고 경로를 지정합니다. 실제 Gateway 경유 문서 조회는 별도 확인이 필요합니다.
