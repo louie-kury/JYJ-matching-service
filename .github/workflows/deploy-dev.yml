@@ -1,0 +1,56 @@
+name: 개발 PC 배포
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dev-matching-service
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref_name == 'dev' || github.ref_name == 'develop'
+    runs-on: [self-hosted, Windows]
+    environment: dev
+    steps:
+      - name: Docker Hub 로그인
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME || vars.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD || vars.DOCKER_PASSWORD }}
+
+      - name: 매칭 서비스 배포
+        shell: powershell
+        env:
+          DEPLOY_IMAGE: >-
+            ${{ format('{0}:{1}',
+                secrets.IMAGE_REPOSITORY || vars.IMAGE_REPOSITORY || format('{0}/matching', secrets.DOCKER_USERNAME || vars.DOCKER_USERNAME),
+                github.event_name == 'workflow_dispatch' && (secrets.IMAGE_TAG || vars.IMAGE_TAG) || github.sha) }}
+          COMPOSE_PROJECT_NAME: ${{ secrets.COMPOSE_PROJECT_NAME || vars.COMPOSE_PROJECT_NAME || 'matching-service' }}
+          COMPOSE_DISABLE_ENV_FILE: 'true'
+          DOCKER_NETWORK: ${{ secrets.DOCKER_NETWORK || vars.DOCKER_NETWORK || 'louiekury-network' }}
+          SPRING_PROFILES_ACTIVE: ${{ secrets.SPRING_PROFILES_ACTIVE || vars.SPRING_PROFILES_ACTIVE || 'dev' }}
+          MATCHING_DB_URL: ${{ secrets.MATCHING_DB_URL || vars.MATCHING_DB_URL }}
+          MATCHING_DB_USERNAME: ${{ secrets.MATCHING_DB_USERNAME || vars.MATCHING_DB_USERNAME }}
+          MATCHING_DB_PASSWORD: ${{ secrets.MATCHING_DB_PASSWORD || vars.MATCHING_DB_PASSWORD }}
+          MATCHING_GATEWAY_BASE_URL: ${{ secrets.MATCHING_GATEWAY_BASE_URL || vars.MATCHING_GATEWAY_BASE_URL }}
+          MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${{ secrets.MATCHING_AUTH_INTERNAL_TOKEN_SECRET || vars.MATCHING_AUTH_INTERNAL_TOKEN_SECRET }}
+        run: |
+          @'
+          services:
+            matching-service:
+              image: ${DEPLOY_IMAGE:?}
+              environment:
+                SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?}
+                MATCHING_DB_URL: ${MATCHING_DB_URL:?}
+                MATCHING_DB_USERNAME: ${MATCHING_DB_USERNAME:?}
+                MATCHING_DB_PASSWORD: ${MATCHING_DB_PASSWORD:?}
+                MATCHING_GATEWAY_BASE_URL: ${MATCHING_GATEWAY_BASE_URL:?}
+                MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${MATCHING_AUTH_INTERNAL_TOKEN_SECRET:?}
+              networks: [app]
+          networks:
+            app:
+              name: ${DOCKER_NETWORK:?}
+              external: true
+          '@ | docker compose -f - up -d --no-deps --pull always --wait matching-service
+          if ($LASTEXITCODE -ne 0) { throw '매칭 서비스 배포에 실패했습니다.' }
