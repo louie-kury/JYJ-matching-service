@@ -16,6 +16,28 @@ Java 17과 MySQL이 필요합니다. 데이터베이스를 미리 만든 뒤 다
 
 기본 포트는 8080입니다. 스키마는 Liquibase 변경 이력으로 관리하며, Hibernate의 자동 스키마 변경은 사용하지 않습니다. 매칭 요청과 미디어 식별자 테이블을 생성합니다.
 
+## GitHub Actions 배포
+
+`dev`에 푸시하면 개발 Windows 러너에, `main`에 푸시하면 운영 EC2에 배포합니다. 각 브랜치에서 테스트를 통과한 실행 JAR를 이미지로 게시하고 해당 커밋 SHA 태그로 배포합니다. `develop` 푸시는 개발 이미지만 게시합니다.
+
+GitHub 저장소의 **Settings → Environments**에서 `dev`와 `prod`에 각각 해당 환경의 값을 등록합니다. 이미지 게시와 배포에 쓰는 모든 설정은 같은 이름의 Secret을 먼저 읽고, 비어 있으면 Variable을 읽습니다. 비밀번호, 토큰, SSH 개인키는 Secrets에 등록하는 것을 권장합니다.
+
+배포 단계에서 Compose는 `deploy/matching.env`의 변수 참조를 해석해 컨테이너에 전달합니다. 필수값이 비어 있으면 컨테이너를 교체하기 전에 배포가 중단됩니다.
+
+| 권장 등록 위치 | 이름 | 용도 |
+| --- | --- | --- |
+| Variables | `MATCHING_DB_URL` | 인증 정보가 없는 MySQL JDBC URL |
+| Variables | `MATCHING_DB_USERNAME` | 매칭 DB 사용자 |
+| Secrets | `MATCHING_DB_PASSWORD` | 매칭 DB 비밀번호 |
+| Variables | `MATCHING_GATEWAY_BASE_URL` | Gateway의 HTTPS 기본 주소 |
+| Secrets | `MATCHING_AUTH_INTERNAL_TOKEN_SECRET` | Gateway와 공유하는 내부 토큰 서명 키. UTF-8 기준 32바이트 이상 |
+| Secrets | `DOCKER_USERNAME`, `DOCKER_PASSWORD` | Docker Hub 계정과 이미지 게시·가져오기용 토큰 |
+| Secrets (`prod`만) | `EC2_HOST`, `EC2_SSH_KEY`, `EC2_KNOWN_HOSTS` | 운영 호스트, SSH 개인키, 해당 호스트의 검증된 known_hosts 항목 |
+
+선택 항목은 `IMAGE_REPOSITORY`(기본 `<DOCKER_USERNAME>/matching`), `IMAGE_TAG`(추가 게시 태그, 기본 `latest`), `SPRING_PROFILES_ACTIVE`(기본 `dev` 또는 `prod`), `COMPOSE_PROJECT_NAME`(기본 `matching-service`), `DOCKER_NETWORK`(기본 `louiekury-network`), 운영의 `EC2_USER`(기본 `ubuntu`)입니다. 수동 배포는 `IMAGE_TAG`를 지정하면 그 태그를, 생략하면 선택한 브랜치의 커밋 SHA를 사용합니다.
+
+배포 대상 Docker 엔진에는 지정한 외부 네트워크가 있어야 합니다. 매칭 서비스는 그 네트워크에서 `matching-service:8080`으로 접근할 수 있습니다.
+
 ## 빌드와 검사
 
 ```bash

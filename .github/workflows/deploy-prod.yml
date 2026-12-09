@@ -1,0 +1,57 @@
+name: 운영 EC2 배포
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-prod-matching-service
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    environment: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME || vars.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD || vars.DOCKER_PASSWORD }}
+
+      - name: 매칭 서비스 배포
+        shell: bash
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST || vars.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER || vars.EC2_USER || 'ubuntu' }}
+          SSH_KEY: ${{ secrets.EC2_SSH_KEY || vars.EC2_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.EC2_KNOWN_HOSTS || vars.EC2_KNOWN_HOSTS }}
+          DEPLOY_IMAGE: >-
+            ${{ format('{0}:{1}',
+                secrets.IMAGE_REPOSITORY || vars.IMAGE_REPOSITORY || format('{0}/matching', secrets.DOCKER_USERNAME || vars.DOCKER_USERNAME),
+                github.event_name == 'workflow_dispatch' && (secrets.IMAGE_TAG || vars.IMAGE_TAG) || github.sha) }}
+          COMPOSE_PROJECT_NAME: ${{ secrets.COMPOSE_PROJECT_NAME || vars.COMPOSE_PROJECT_NAME || 'matching-service' }}
+          DOCKER_NETWORK: ${{ secrets.DOCKER_NETWORK || vars.DOCKER_NETWORK || 'louiekury-network' }}
+          SPRING_PROFILES_ACTIVE: ${{ secrets.SPRING_PROFILES_ACTIVE || vars.SPRING_PROFILES_ACTIVE || 'prod' }}
+          MATCHING_DB_URL: ${{ secrets.MATCHING_DB_URL || vars.MATCHING_DB_URL }}
+          MATCHING_DB_USERNAME: ${{ secrets.MATCHING_DB_USERNAME || vars.MATCHING_DB_USERNAME }}
+          MATCHING_DB_PASSWORD: ${{ secrets.MATCHING_DB_PASSWORD || vars.MATCHING_DB_PASSWORD }}
+          MATCHING_GATEWAY_BASE_URL: ${{ secrets.MATCHING_GATEWAY_BASE_URL || vars.MATCHING_GATEWAY_BASE_URL }}
+          MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${{ secrets.MATCHING_AUTH_INTERNAL_TOKEN_SECRET || vars.MATCHING_AUTH_INTERNAL_TOKEN_SECRET }}
+        run: |
+          set -euo pipefail
+          : "${EC2_HOST:?}" "${SSH_KEY:?}" "${KNOWN_HOSTS:?}"
+          umask 077
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host matching-deploy
+            HostName $EC2_HOST
+            User $EC2_USER
+            IdentityFile ~/.ssh/id_deploy
+            IdentitiesOnly yes
+            BatchMode yes
+            StrictHostKeyChecking yes
+          EOF
+          docker --host ssh://matching-deploy compose -f deploy/service.yml up -d --no-deps --pull always --wait matching-service
