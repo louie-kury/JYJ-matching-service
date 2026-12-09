@@ -59,6 +59,25 @@ class MatchingRequestIntegrationTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM consultation_request WHERE caregiver_uuid = ?", Integer.class, owner.toString()));
     }
 
+    @Test void differentOwnersCanUseTheSameIdempotencyKeyIndependently() {
+        UUID otherOwner = UUID.randomUUID();
+        try {
+            MatchingRequest first = service.create(input("shared-key", pet));
+            MatchingRequestInput otherInput = MatchingRequestInput.of(otherOwner, pet, subject, "shared-key", "CHAT", false,
+                new BigDecimal("37.5"), new BigDecimal("127.0"), "아파요", List.of());
+            MatchingRequest second = service.create(otherInput);
+
+            assertNotEquals(first.getId(), second.getId());
+            assertEquals(first.getId(), service.create(input("shared-key", pet)).getId());
+            assertEquals(second.getId(), service.create(otherInput).getId());
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM consultation_request WHERE caregiver_uuid = ?", Integer.class, owner.toString()));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM consultation_request WHERE caregiver_uuid = ?", Integer.class, otherOwner.toString()));
+        } finally {
+            jdbc.update("DELETE FROM request_media WHERE request_id IN (SELECT id FROM consultation_request WHERE caregiver_uuid = ?)", otherOwner.toString());
+            jdbc.update("DELETE FROM consultation_request WHERE caregiver_uuid = ?", otherOwner.toString());
+        }
+    }
+
     @Test void idempotencyKeysAreCaseSensitive() {
         assertNotEquals(service.create(input("Key", pet)).getId(), service.create(input("key", pet)).getId());
     }
