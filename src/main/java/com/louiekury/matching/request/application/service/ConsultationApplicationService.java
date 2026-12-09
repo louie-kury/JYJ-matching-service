@@ -4,6 +4,9 @@ import com.louiekury.matching.request.application.port.in.ApplyConsultationUseCa
 import com.louiekury.matching.request.application.port.in.dto.MatchingRequest;
 import com.louiekury.matching.request.application.port.in.dto.MatchingRequestInput;
 import com.louiekury.matching.request.application.port.out.ConsultationRequestVerifier;
+import com.louiekury.matching.request.application.port.out.MedicalSubjectExistsPort;
+import com.louiekury.matching.shared.exception.BusinessException;
+import com.louiekury.matching.shared.exception.ErrorCode;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -18,11 +21,16 @@ public class ConsultationApplicationService implements ApplyConsultationUseCase 
 
     private final ConsultationRequestVerifier verifier;
     private final MatchingRequestService matchingRequests;
+    private final MedicalSubjectExistsPort medicalSubjects;
 
     @Override
     public MatchingRequest apply(String authorization, UUID petId, UUID medicalSubjectId, String idempotencyKey, String channel, boolean emergency, BigDecimal latitude, BigDecimal longitude, String symptom) {
 
         UUID caregiverId = Objects.requireNonNull(verifier.verify(authorization, petId, medicalSubjectId));
+
+        if (!medicalSubjects.exists(medicalSubjectId)) {
+            throw new BusinessException(ErrorCode.VALIDATION_ERROR, "존재하지 않는 진료 과목입니다.");
+        }
 
         return matchingRequests.create(MatchingRequestInput.of(caregiverId, petId, medicalSubjectId,
             idempotencyKey, channel, emergency, latitude, longitude, symptom, List.of()));

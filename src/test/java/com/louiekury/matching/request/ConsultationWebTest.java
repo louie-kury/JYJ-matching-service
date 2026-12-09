@@ -3,6 +3,8 @@ package com.louiekury.matching.request;
 import com.louiekury.matching.request.application.port.out.ConsultationRequestVerifier;
 import com.louiekury.matching.request.application.port.in.dto.MatchingRequest;
 import com.louiekury.matching.request.application.port.out.MatchingRequestStore;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.dao.DataAccessResourceFailureException;
 import com.louiekury.matching.request.application.exception.IdempotencyConflictException;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -39,6 +41,28 @@ class ConsultationWebTest {
          "isEmergency":false,"channel":"CHAT","symptom":"상담 요청",
          "location":{"latitude":37.5,"longitude":127.0}}
         """;
+
+    @BeforeEach void subjectExistsByDefault() {
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(SUBJECT.toString()))).thenReturn(1);
+    }
+
+    @Test void unknownSubjectIsRejectedWithoutSaving() throws Exception {
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(OWNER);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(SUBJECT.toString()))).thenReturn(0);
+        mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
+            .contentType(MediaType.APPLICATION_JSON).content(BODY))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(store);
+    }
+
+    @Test void subjectDatabaseFailureDoesNotSaveOrAppearAsInvalidSubject() throws Exception {
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(OWNER);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(SUBJECT.toString()))).thenThrow(new DataAccessResourceFailureException("test database unavailable"));
+        mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
+            .contentType(MediaType.APPLICATION_JSON).content(BODY))
+            .andExpect(status().isInternalServerError()).andExpect(jsonPath("$.code").value("INTERNAL_SERVER_ERROR"));
+        verifyNoInteractions(store);
+    }
 
     @Test void validVerifiedRequestReturnsRequestId() throws Exception {
         when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(OWNER);
