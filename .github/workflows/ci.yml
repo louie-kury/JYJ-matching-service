@@ -94,8 +94,10 @@ jobs:
     if: github.ref_name == 'dev'
     needs: publish-image
     uses: ./.github/workflows/deploy-dev.yml
+    secrets: inherit
 
   deploy-prod:
     if: github.ref_name == 'main'
     needs: publish-image
     uses: ./.github/workflows/deploy-prod.yml
+    secrets: inherit
