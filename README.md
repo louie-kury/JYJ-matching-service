@@ -16,6 +16,8 @@ Java 17과 MySQL이 필요합니다. 데이터베이스를 미리 만든 뒤 다
 
 기본 포트는 8080입니다. 스키마는 Liquibase 변경 이력으로 관리하며, Hibernate의 자동 스키마 변경은 사용하지 않습니다. 매칭 요청과 미디어 식별자 테이블을 생성합니다.
 
+서비스 검색에는 Eureka 클라이언트를 사용합니다. `EUREKA_SERVER_URL`로 Eureka 서버 주소를 설정하며, 생략하면 `http://localhost:8761/eureka/`를 사용합니다. `EUREKA_PREFER_IP_ADDRESS`는 IP 주소 우선 등록 여부이며 기본값은 `true`입니다. 실제 Eureka 등록 및 Gateway를 통한 호출은 아직 검증되지 않았습니다.
+
 ## GitHub Actions 배포
 
 `dev`에 푸시하면 개발 Windows 러너에, `main`에 푸시하면 운영 EC2에 배포합니다. 각 브랜치에서 테스트를 통과한 실행 JAR를 이미지로 게시하고 해당 커밋 SHA 태그로 배포합니다. `develop` 푸시는 개발 이미지만 게시합니다.
@@ -26,6 +28,7 @@ CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지
 
 | 권장 등록 위치 | 이름 | 용도 |
 | --- | --- | --- |
+| Variables | `EUREKA_SERVER_URL` | 해당 환경의 Eureka 서버 주소. 컨테이너에서 접근 가능한 URL을 지정 |
 | Variables | `MATCHING_DB_URL` | 인증 정보가 없는 MySQL JDBC URL |
 | Variables | `MATCHING_DB_USERNAME` | 매칭 DB 사용자 |
 | Secrets | `MATCHING_DB_PASSWORD` | 매칭 DB 비밀번호 |
@@ -55,11 +58,27 @@ CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지
 
 MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. 위 접속 환경 변수와 `MATCHING_DB_INTEGRATION=true`를 설정한 후 `./gradlew test --tests '*MatchingRequestIntegrationTest'`를 실행합니다. 테스트는 해당 DB에 스키마와 검증 데이터를 생성합니다.
 
+## 진료 과목 검증
+
+- 상담 기능은 매칭 서비스에 포함되며 진료 과목 목록은 매칭 DB의 `medical_subject`에서 관리합니다. 공통 ERD는 `svc_care.medical_subject`로 표기되어 있어 문서 동기화가 필요합니다.
+- 상담 신청의 진료 과목 유효성 검증은 아직 연결되지 않아 정상 신청도 503을 반환하고 저장하지 않습니다. 실제 Gateway·Pet 연동은 검증되지 않았습니다.
+
 ## 상담 신청 API 구현 현황
 
 - `POST /api/consultations`의 입력 검사와 저장 연결은 부분 구현 상태입니다. Bearer 형식의 `Authorization`과 `Idempotency-Key`가 필요합니다.
 - Gateway가 전달한 `X-Account-Id`와 `X-Internal-Token`을 검증하고, Bearer 토큰의 보호자 식별자가 일치하는지 확인합니다. 이후 동일한 Bearer 토큰으로 Gateway의 `GET /pet-service/api/pets/{petId}`를 호출합니다. Bearer 토큰 자체의 유효성은 Gateway에서 확인해야 합니다.
 - 인증과 반려동물 확인에는 환경 변수 `MATCHING_AUTH_INTERNAL_TOKEN_SECRET`과 `MATCHING_GATEWAY_BASE_URL`이 필요합니다. 비밀값은 Gateway 내부 토큰 서명 설정과 일치해야 하며 UTF-8 기준 32바이트 이상이어야 합니다. Gateway 주소는 신뢰할 수 있는 HTTPS 기본 주소로 설정합니다. 단일 `test` 프로필의 `127.0.0.1`에 한해서만 HTTP를 허용합니다.
-- Gateway 매칭 라우트 활성화와 실제 Gateway·Pet 연동은 아직 검증되지 않았습니다. 진료 과목 검증 연동이 준비되지 않아 인증과 반려동물 확인에 성공하더라도 503을 반환하고 신청을 저장하지 않습니다.
+- Gateway 매칭 라우트 활성화와 실제 Gateway·Pet 연동은 아직 검증되지 않았습니다. 인증과 반려동물 확인에 성공하더라도 진료 과목 검증 연동 전에는 503을 반환하고 신청을 저장하지 않습니다.
 - 이미지 첨부는 아직 지원하지 않습니다. `mediaIds`는 생략하거나 `null`, 빈 배열로 보낼 수 있습니다.
 - 향후 검증을 통과해 저장되면 응답의 `requestId`는 매칭 요청의 UUID입니다. 실제 상담의 ID가 아니며, 상담 서비스와의 ID 연결은 아직 구현되지 않았습니다.
+
+## 진료과목 목록
+
+`GET /api/medical-subjects`는 Gateway 내부 인증과 Bearer 토큰이 필요하며 `data` 배열에 `medicalSubjectId`(UUID)와 `name`을 반환합니다. 최초 데이터는 내과, 외과, 피부과, 안과, 치과, 기타입니다. 과목의 사용 중지 및 관리 기능은 아직 없습니다. 상담 신청 시 과목 검증 연결은 #9에서 진행하며 이 API만으로 신청이 가능해지는 것은 아닙니다. 실제 Gateway와 DB 연동은 별도 검증이 필요합니다.
+
+
+## 기존 배포 스키마와 진료과목 이관
+
+배포 초기 SQL의 `consultation_request` 구조가 감지되면 Liquibase는 기존 테이블을 보존하고 멱등성 키와 신규 요청에 필요한 스키마 호환성을 추가합니다. 기존 내과·피부과 참조는 매칭 과목 UUID로 변환합니다. 기존 요청·다른 식별자는 변경하지 않습니다. 배포 샘플의 요청·동물·수의사 식별자는 UUID 형식이 아니므로 해당 샘플을 현재 서비스의 UUID 기반 조회로 읽을 수는 없습니다. 실제 데이터 이관 전에는 관련 서비스의 식별자와 배포 스키마·변경 이력을 별도로 확인해야 합니다.
+
+배포 초기 SQL에서 시작한 전용 테스트 DB를 준비한 뒤 `MATCHING_DB_INTEGRATION=true`, `MATCHING_LEGACY_FIXTURE=true` 및 DB 접속 설정으로 `./gradlew test --tests '*LegacySubjectMigrationTest' --tests '*MatchingRequestIntegrationTest'`를 실행합니다. 이 검사는 기존 샘플 요청의 과목과 상태를 확인하고 신규 저장 동작을 검사합니다. 공유 DB나 운영 DB에서 실행하지 않습니다.

@@ -1,3 +1,9 @@
 databaseChangeLog:
   - include:
       file: db/changelog/001-matching-request.yaml
+  - include:
+      file: db/changelog/001-legacy-compatibility.yaml
+  - include:
+      file: db/changelog/002-medical-subject.yaml
+  - include:
+      file: db/changelog/003-legacy-subject-references.yaml
