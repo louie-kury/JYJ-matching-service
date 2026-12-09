@@ -2,9 +2,9 @@ spring:
   application:
     name: matching-service
   datasource:
-    url: ${MATCHING_DB_URL}
-    username: ${MATCHING_DB_USERNAME}
-    password: ${MATCHING_DB_PASSWORD}
+    url: ${MYSQL_URL:${MATCHING_DB_URL}}
+    username: ${MYSQL_USERNAME:${MATCHING_DB_USERNAME}}
+    password: ${MYSQL_PASSWORD:${MATCHING_DB_PASSWORD}}
   jpa:
     hibernate:
       ddl-auto: validate
