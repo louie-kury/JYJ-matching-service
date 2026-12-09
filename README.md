@@ -22,7 +22,7 @@ Java 17과 MySQL이 필요합니다. 데이터베이스를 미리 만든 뒤 다
 
 GitHub 저장소의 **Settings → Environments**에서 `dev`와 `prod`에 각각 해당 환경의 값을 등록합니다. 이미지 게시와 배포에 쓰는 모든 설정은 같은 이름의 Secret을 먼저 읽고, 비어 있으면 Variable을 읽습니다. 비밀번호, 토큰, SSH 개인키는 Secrets에 등록하는 것을 권장합니다.
 
-배포 단계에서 Compose는 `deploy/matching.env`의 변수 참조를 해석해 컨테이너에 전달합니다. 필수값이 비어 있으면 컨테이너를 교체하기 전에 배포가 중단됩니다.
+CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지 게시와 배포 모두 `DOCKER_USERNAME`, `DOCKER_PASSWORD`로 Docker Hub에 로그인합니다. 배포 워크플로는 서비스 정의를 Compose의 표준 입력으로 전달합니다. Compose는 해당 실행의 환경변수를 컨테이너에 전달하고, 필수값이 비어 있으면 컨테이너를 교체하기 전에 배포를 중단합니다.
 
 | 권장 등록 위치 | 이름 | 용도 |
 | --- | --- | --- |
