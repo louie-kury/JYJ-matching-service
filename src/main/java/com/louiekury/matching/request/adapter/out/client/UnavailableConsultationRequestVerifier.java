@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,16 +30,19 @@ public class UnavailableConsultationRequestVerifier implements ConsultationReque
     private final byte[] key;
     private final String gatewayBaseUrl;
     private final HttpClient client;
+    private final boolean devProfile;
     private final boolean testProfile;
 
     public UnavailableConsultationRequestVerifier(HttpServletRequest request,
         @Value("${MATCHING_AUTH_INTERNAL_TOKEN_SECRET:}") String secret,
         @Value("${MATCHING_GATEWAY_BASE_URL:}") String gatewayBaseUrl,
-        @Value("${spring.profiles.active:}") String activeProfiles) {
+        Environment environment) {
         this.request = request;
         this.key = secret.getBytes(StandardCharsets.UTF_8);
         this.gatewayBaseUrl = gatewayBaseUrl;
-        this.testProfile = "test".equals(activeProfiles.strip());
+        String[] activeProfiles = environment.getActiveProfiles();
+        this.devProfile = activeProfiles.length == 1 && "dev".equals(activeProfiles[0]);
+        this.testProfile = activeProfiles.length == 1 && "test".equals(activeProfiles[0]);
         this.client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
     }
 
@@ -127,7 +131,8 @@ public class UnavailableConsultationRequestVerifier implements ConsultationReque
         try {
             URI base = URI.create(gatewayBaseUrl);
             if (base.getHost() == null || !("https".equals(base.getScheme())
-                || (testProfile && "http".equals(base.getScheme()) && "127.0.0.1".equals(base.getHost())))
+                || ("http".equals(base.getScheme())
+                    && (devProfile || (testProfile && "127.0.0.1".equals(base.getHost())))))
                 || base.getRawUserInfo() != null || base.getRawQuery() != null || base.getRawFragment() != null
                 || !(base.getRawPath().isEmpty() || "/".equals(base.getRawPath()))) {
                 throw new IllegalArgumentException();
