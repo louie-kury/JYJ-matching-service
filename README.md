@@ -6,36 +6,43 @@
 
 Java 17과 MySQL이 필요합니다. 데이터베이스를 미리 만든 뒤 다음 환경 변수를 설정합니다.
 
-- `MATCHING_DB_URL`: MySQL JDBC 접속 주소
-- `MATCHING_DB_USERNAME`: DB 사용자 이름
-- `MATCHING_DB_PASSWORD`: DB 비밀번호
+- `MYSQL_URL`: MySQL JDBC 접속 주소
+- `MYSQL_USERNAME`: DB 사용자 이름
+- `MYSQL_PASSWORD`: DB 비밀번호
 
 ```bash
 ./gradlew bootRun
 ```
 
-기본 포트는 8080입니다. 스키마는 Liquibase 변경 이력으로 관리하며, Hibernate의 자동 스키마 변경은 사용하지 않습니다. 매칭 요청과 미디어 식별자 테이블을 생성합니다.
+기본 포트는 8080입니다. 서비스는 DB 스키마를 생성하거나 변경하지 않습니다. 실행 전에 현재 엔티티에 맞는 `consultation_request`, `request_media`, `medical_subject` 테이블과 제약 조건을 외부에서 준비해야 합니다. Hibernate는 실행 시 스키마가 엔티티와 호환되는지 검증합니다. 진료과목 목록을 사용하려면 진료과목 초기 데이터도 미리 준비해야 합니다.
 
-서비스 검색에는 Eureka 클라이언트를 사용합니다. `EUREKA_SERVER_URL`로 Eureka 서버 주소를 설정하며, 생략하면 `http://localhost:8761/eureka/`를 사용합니다. `EUREKA_PREFER_IP_ADDRESS`는 IP 주소 우선 등록 여부이며 기본값은 `true`입니다. 실제 Eureka 등록 및 Gateway를 통한 호출은 아직 검증되지 않았습니다.
+서비스 검색에는 Eureka 클라이언트를 사용합니다. `EUREKA_SERVER_URL`로 Eureka 서버 주소를 설정하며, 생략하면 `http://192.168.10.137:8761/eureka/`를 사용합니다. `EUREKA_PREFER_IP_ADDRESS`는 IP 주소 우선 등록 여부이며 기본값은 `true`입니다. 실제 Eureka 등록 및 Gateway를 통한 호출은 아직 검증되지 않았습니다.
+
+
+API 문서는 기본적으로 비활성화됩니다. 개발 환경에서 `SWAGGER_ENABLED=true`와 `SWAGGER_API_DOCS_PATH=/api/docs`를 설정하면 문서를 활성화하고 경로를 지정합니다. 실제 Gateway 경유 문서 조회는 별도 확인이 필요합니다.
 
 ## GitHub Actions 배포
 
 `dev`에 푸시하면 개발 Windows 러너에, `main`에 푸시하면 운영 EC2에 배포합니다. 각 브랜치에서 테스트를 통과한 실행 JAR를 이미지로 게시하고 해당 커밋 SHA 태그로 배포합니다. `develop` 푸시는 개발 이미지만 게시합니다.
 
-GitHub 저장소의 **Settings → Environments**에서 `dev`와 `prod`에 각각 해당 환경의 값을 등록합니다. 이미지 게시와 배포에 쓰는 모든 설정은 같은 이름의 Secret을 먼저 읽고, 비어 있으면 Variable을 읽습니다. 비밀번호, 토큰, SSH 개인키는 Secrets에 등록하는 것을 권장합니다.
+GitHub 저장소의 **Settings → Environments**에서 `dev`와 `prod`에 각각 해당 환경의 값을 등록합니다. 이미지 게시와 배포 설정은 같은 이름의 Secret을 먼저 읽고, 비어 있으면 Variable을 읽습니다. 개발 DB 설정은 아래 우선순위를 따릅니다. 비밀번호, 토큰, SSH 개인키는 Secrets에 등록하는 것을 권장합니다.
+
+배포는 DB 준비 확인 전까지 보류됩니다. 각 환경의 DB에서 현재 서비스에 필요한 테이블·컬럼·제약 조건과 진료과목 초기 데이터 및 기존 데이터 호환성을 확인한 뒤, GitHub **Settings → Environments**의 `dev`에는 `MATCHING_DEV_DB_SCHEMA_READY`, `prod`에는 `MATCHING_PROD_DB_SCHEMA_READY` 변수를 각각 `true`로 설정합니다. 설정하지 않거나 다른 값이면 자동·수동 배포가 컨테이너 교체 전에 실패합니다. 이 변수는 확인 사실을 기록할 뿐 DB를 직접 검사하지 않습니다. DB 연결 대상이나 스키마가 바뀌면 해당 변수를 지우고 다시 확인하세요.
 
 CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지 게시와 배포 모두 `DOCKER_USERNAME`, `DOCKER_PASSWORD`로 Docker Hub에 로그인합니다. 배포 워크플로는 서비스 정의를 Compose의 표준 입력으로 전달합니다. Compose는 해당 실행의 환경변수를 컨테이너에 전달하고, 필수값이 비어 있으면 컨테이너를 교체하기 전에 배포를 중단합니다.
 
 | 권장 등록 위치 | 이름 | 용도 |
 | --- | --- | --- |
 | Variables | `EUREKA_SERVER_URL` | 해당 환경의 Eureka 서버 주소. 컨테이너에서 접근 가능한 URL을 지정 |
-| Variables | `MATCHING_DB_URL` | 인증 정보가 없는 MySQL JDBC URL |
-| Variables | `MATCHING_DB_USERNAME` | 매칭 DB 사용자 |
-| Secrets | `MATCHING_DB_PASSWORD` | 매칭 DB 비밀번호 |
+| Variables | `MYSQL_URL` | 인증 정보가 없는 MySQL JDBC URL |
+| Variables | `MYSQL_USERNAME` | 매칭 DB 사용자 |
+| Secrets | `MYSQL_PASSWORD` | 매칭 DB 비밀번호 |
 | Variables | `MATCHING_GATEWAY_BASE_URL` | Gateway의 HTTPS 기본 주소 |
 | Secrets | `MATCHING_AUTH_INTERNAL_TOKEN_SECRET` | Gateway와 공유하는 내부 토큰 서명 키. UTF-8 기준 32바이트 이상 |
 | Secrets | `DOCKER_USERNAME`, `DOCKER_PASSWORD` | Docker Hub 계정과 이미지 게시·가져오기용 토큰 |
 | Secrets (`prod`만) | `EC2_HOST`, `EC2_SSH_KEY`, `EC2_KNOWN_HOSTS` | 운영 호스트, SSH 개인키, 해당 호스트의 검증된 known_hosts 항목 |
+
+개발 환경 배포에서는 DB 설정으로 `MYSQL_URL`, `MYSQL_USERNAME`을 Variables에, `MYSQL_PASSWORD`를 Secrets에 등록합니다. 기존 `MATCHING_DB_*` 이름도 대체값으로 사용할 수 있으며 두 이름이 모두 있으면 `MYSQL_*`가 우선합니다. 운영 배포는 현재 `MATCHING_DB_*`를 전달합니다.
 
 선택 항목은 `IMAGE_REPOSITORY`(기본 `<DOCKER_USERNAME>/matching`), `IMAGE_TAG`(추가 게시 태그, 기본 `latest`), `SPRING_PROFILES_ACTIVE`(기본 `dev` 또는 `prod`), `COMPOSE_PROJECT_NAME`(기본 `matching-service`), `DOCKER_NETWORK`(기본 `louiekury-network`), 운영의 `EC2_USER`(기본 `ubuntu`)입니다. 수동 배포는 `IMAGE_TAG`를 지정하면 그 태그를, 생략하면 선택한 브랜치의 커밋 SHA를 사용합니다.
 
@@ -56,7 +63,7 @@ CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지
 - 매칭 전 담당 수의사와 병원은 비어 있습니다. 대기 중인 요청만 취소·수락할 수 있고, 기한이 지난 요청은 수락하지 않습니다. 만료 처리는 별도 호출이 필요하며 스케줄러는 포함하지 않습니다.
 - 기존 저장 기능은 내부용입니다. 매칭 탐색과 상담 ID 연결, 이미지 접근 권한은 해당 서비스와의 계약이 필요합니다.
 
-MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. 위 접속 환경 변수와 `MATCHING_DB_INTEGRATION=true`를 설정한 후 `./gradlew test --tests '*MatchingRequestIntegrationTest'`를 실행합니다. 테스트는 해당 DB에 스키마와 검증 데이터를 생성합니다.
+MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. 위 접속 환경 변수와 `MATCHING_DB_INTEGRATION=true`를 설정한 후 `./gradlew test --tests '*MatchingRequestIntegrationTest'`를 실행합니다. 테스트 전에 현재 서비스에 맞는 스키마와 진료과목 초기 데이터를 준비해야 합니다. 테스트는 검증 데이터를 생성합니다.
 
 ## 진료 과목 검증
 
@@ -74,11 +81,6 @@ MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. �
 
 ## 진료과목 목록
 
-`GET /api/medical-subjects`는 Gateway 내부 인증과 Bearer 토큰이 필요하며 `data` 배열에 `medicalSubjectId`(UUID)와 `name`을 반환합니다. 최초 데이터는 내과, 외과, 피부과, 안과, 치과, 기타입니다. 과목의 사용 중지 및 관리 기능은 아직 없습니다. 상담 신청 시 동일한 진료 과목 데이터의 UUID 존재 여부를 검증합니다. 실제 Gateway와 DB 연동은 별도 검증이 필요합니다.
+`GET /api/medical-subjects`는 Gateway 내부 인증과 Bearer 토큰이 필요하며 `data` 배열에 `medicalSubjectId`(UUID)와 `name`을 반환합니다. 필요한 초기 데이터는 내과, 외과, 피부과, 안과, 치과, 기타이며 서비스가 자동으로 삽입하지 않습니다. 기존 UUID는 `MedicalSubjectIntegrationTest`에서 확인할 수 있습니다. 과목의 사용 중지 및 관리 기능은 아직 없습니다. 상담 신청 시 동일한 진료 과목 데이터의 UUID 존재 여부를 검증합니다. 실제 Gateway와 DB 연동은 별도 검증이 필요합니다.
 
-
-## 기존 배포 스키마와 진료과목 이관
-
-배포 초기 SQL의 `consultation_request` 구조가 감지되면 Liquibase는 기존 테이블을 보존하고 멱등성 키와 신규 요청에 필요한 스키마 호환성을 추가합니다. 기존 내과·피부과 참조는 매칭 과목 UUID로 변환합니다. 기존 요청·다른 식별자는 변경하지 않습니다. 배포 샘플의 요청·동물·수의사 식별자는 UUID 형식이 아니므로 해당 샘플을 현재 서비스의 UUID 기반 조회로 읽을 수는 없습니다. 실제 데이터 이관 전에는 관련 서비스의 식별자와 배포 스키마·변경 이력을 별도로 확인해야 합니다.
-
-배포 초기 SQL에서 시작한 전용 테스트 DB를 준비한 뒤 `MATCHING_DB_INTEGRATION=true`, `MATCHING_LEGACY_FIXTURE=true` 및 DB 접속 설정으로 `./gradlew test --tests '*LegacySubjectMigrationTest' --tests '*MatchingRequestIntegrationTest'`를 실행합니다. 이 검사는 기존 샘플 요청의 과목과 상태를 확인하고 신규 저장 동작을 검사합니다. 공유 DB나 운영 DB에서 실행하지 않습니다.
+기존 배포 DB는 현재 스키마 및 진료과목 UUID와의 호환성을 별도로 확인해야 합니다. 서비스는 기존 DB 구조나 데이터를 자동으로 이관하지 않습니다.

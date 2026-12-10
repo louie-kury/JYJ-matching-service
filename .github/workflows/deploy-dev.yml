@@ -13,6 +13,12 @@ jobs:
     runs-on: [self-hosted, Windows]
     environment: dev
     steps:
+      - name: DB 준비 상태 확인
+        if: ${{ vars.MATCHING_DEV_DB_SCHEMA_READY != 'true' }}
+        shell: powershell
+        run: |
+          throw '개발 DB 스키마와 초기 데이터 확인 후 MATCHING_DEV_DB_SCHEMA_READY를 true로 설정하세요.'
+
       - name: Docker Hub 로그인
         uses: docker/login-action@v3
         with:
@@ -31,9 +37,11 @@ jobs:
           DOCKER_NETWORK: ${{ secrets.DOCKER_NETWORK || vars.DOCKER_NETWORK || 'louiekury-network' }}
           SPRING_PROFILES_ACTIVE: ${{ secrets.SPRING_PROFILES_ACTIVE || vars.SPRING_PROFILES_ACTIVE || 'dev' }}
           EUREKA_SERVER_URL: ${{ secrets.EUREKA_SERVER_URL || vars.EUREKA_SERVER_URL }}
-          MATCHING_DB_URL: ${{ secrets.MATCHING_DB_URL || vars.MATCHING_DB_URL }}
-          MATCHING_DB_USERNAME: ${{ secrets.MATCHING_DB_USERNAME || vars.MATCHING_DB_USERNAME }}
-          MATCHING_DB_PASSWORD: ${{ secrets.MATCHING_DB_PASSWORD || vars.MATCHING_DB_PASSWORD }}
+          SWAGGER_ENABLED: ${{ vars.SWAGGER_ENABLED || 'false' }}
+          SWAGGER_API_DOCS_PATH: ${{ vars.SWAGGER_API_DOCS_PATH || '/v3/api-docs' }}
+          MYSQL_URL: ${{ secrets.MYSQL_URL || vars.MYSQL_URL || secrets.MATCHING_DB_URL || vars.MATCHING_DB_URL }}
+          MYSQL_USERNAME: ${{ secrets.MYSQL_USERNAME || vars.MYSQL_USERNAME || secrets.MATCHING_DB_USERNAME || vars.MATCHING_DB_USERNAME }}
+          MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD || vars.MYSQL_PASSWORD || secrets.MATCHING_DB_PASSWORD || vars.MATCHING_DB_PASSWORD }}
           MATCHING_GATEWAY_BASE_URL: ${{ secrets.MATCHING_GATEWAY_BASE_URL || vars.MATCHING_GATEWAY_BASE_URL }}
           MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${{ secrets.MATCHING_AUTH_INTERNAL_TOKEN_SECRET || vars.MATCHING_AUTH_INTERNAL_TOKEN_SECRET }}
         run: |
@@ -44,9 +52,11 @@ jobs:
               environment:
                 SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?}
                 EUREKA_SERVER_URL: ${EUREKA_SERVER_URL:?}
-                MATCHING_DB_URL: ${MATCHING_DB_URL:?}
-                MATCHING_DB_USERNAME: ${MATCHING_DB_USERNAME:?}
-                MATCHING_DB_PASSWORD: ${MATCHING_DB_PASSWORD:?}
+                SWAGGER_ENABLED: ${SWAGGER_ENABLED:?}
+                SWAGGER_API_DOCS_PATH: ${SWAGGER_API_DOCS_PATH:?}
+                MYSQL_URL: ${MYSQL_URL:?}
+                MYSQL_USERNAME: ${MYSQL_USERNAME:?}
+                MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
                 MATCHING_GATEWAY_BASE_URL: ${MATCHING_GATEWAY_BASE_URL:?}
                 MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${MATCHING_AUTH_INTERNAL_TOKEN_SECRET:?}
               networks: [app]
