@@ -33,6 +33,7 @@ class MatchingIdentityVerifierTest {
     private static final UUID SUBJECT = UUID.fromString("44444444-4444-4444-8444-444444444444");
     private final AtomicInteger status = new AtomicInteger(200);
     private final AtomicInteger calls = new AtomicInteger();
+    private final AtomicReference<String> body = new AtomicReference<>("{\"data\":{\"petId\":\"" + PET + "\",\"name\":\"루이\"}}");
     private final AtomicReference<String> forwarded = new AtomicReference<>();
     private final AtomicReference<String> path = new AtomicReference<>();
     private HttpServer gateway;
@@ -43,7 +44,9 @@ class MatchingIdentityVerifierTest {
             calls.incrementAndGet();
             forwarded.set(exchange.getRequestHeaders().getFirst("Authorization"));
             path.set(exchange.getRequestURI().getPath());
-            exchange.sendResponseHeaders(status.get(), -1);
+            byte[] bytes = body.get().getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status.get(), bytes.length);
+            exchange.getResponseBody().write(bytes);
             exchange.close();
         });
         gateway.start();
@@ -87,7 +90,7 @@ class MatchingIdentityVerifierTest {
 
     @Test void validIdentityAndOwnedPetReturnsAuthenticatedOwner() throws Exception {
         String bearer = bearer(OWNER);
-        assertEquals(OWNER, verifier(request(validToken(), bearer)).verify(bearer, PET, SUBJECT));
+        assertEquals(OWNER, verifier(request(validToken(), bearer)).verify(bearer, PET, SUBJECT).getCaregiverId());
         assertEquals(1, calls.get());
         assertEquals(bearer, forwarded.get());
         assertEquals("/pet-service/api/pets/" + PET, path.get());
@@ -145,7 +148,7 @@ class MatchingIdentityVerifierTest {
         String authorization = bearer(OWNER);
         var verifier = new UnavailableConsultationRequestVerifier(request(validToken(), authorization), SECRET,
             "http://localhost:" + gateway.getAddress().getPort(), profiles("dev"));
-        assertEquals(OWNER, verifier.verify(authorization, PET, SUBJECT));
+        assertEquals(OWNER, verifier.verify(authorization, PET, SUBJECT).getCaregiverId());
         assertEquals(authorization, forwarded.get());
         assertEquals("/pet-service/api/pets/" + PET, path.get());
     }
@@ -232,28 +235,83 @@ class MatchingIdentityVerifierTest {
         String bearer = bearer(OWNER);
         expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), bearer), bearer);
     }
-    @Test void stalledGatewayBodyDoesNotBlockRequest() throws Exception {
+    @Test void snapshotNameComesFromAuthenticatedPetResponse() throws Exception {
+        String authorization = bearer(OWNER);
+        var result = verifier(request(validToken(), authorization)).verify(authorization, PET, SUBJECT);
+        assertEquals("루이", result.getPetName());
+        assertEquals(authorization, forwarded.get());
+    }
+
+    @Test void missingPetNameIsUnavailable() throws Exception {
+        body.set("{\"data\":{\"petId\":\"" + PET + "\"}}");
+        String authorization = bearer(OWNER);
+        expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), authorization), authorization);
+    }
+
+    @Test void mismatchedPetIdentifierIsUnavailable() throws Exception {
+        body.set("{\"data\":{\"petId\":\"" + OTHER + "\",\"name\":\"루이\"}}");
+        String authorization = bearer(OWNER);
+        expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), authorization), authorization);
+    }
+
+    @Test void malformedPetResponseIsUnavailable() throws Exception {
+        body.set("not-json");
+        String authorization = bearer(OWNER);
+        expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), authorization), authorization);
+    }
+
+    @Test void blankPetNameIsUnavailable() throws Exception {
+        body.set("{\"data\":{\"petId\":\"" + PET + "\",\"name\":\"  \"}}");
+        String authorization = bearer(OWNER);
+        expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), authorization), authorization);
+    }
+
+    @Test void oversizedPetResponseIsUnavailable() throws Exception {
+        body.set("x".repeat(65537));
+        String authorization = bearer(OWNER);
+        expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), authorization), authorization);
+    }
+
+    @Test void stalledGatewayBodyTimesOut() throws Exception {
         CountDownLatch releaseBody = new CountDownLatch(1);
         gateway.createContext("/pet-service/api/pets/" + PET, exchange -> {
             exchange.sendResponseHeaders(200, 0);
             exchange.getResponseBody().write(1);
             exchange.getResponseBody().flush();
-            try {
-                releaseBody.await(15, TimeUnit.SECONDS);
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-            } finally {
-                exchange.close();
-            }
+            try { releaseBody.await(15, TimeUnit.SECONDS); }
+            catch (InterruptedException exception) { Thread.currentThread().interrupt(); }
+            finally { exchange.close(); }
         });
         String authorization = bearer(OWNER);
         var incoming = request(validToken(), authorization);
         try {
-            assertTimeoutPreemptively(Duration.ofSeconds(5),
-                () -> assertEquals(OWNER, verifier(incoming).verify(authorization, PET, SUBJECT)));
-        } finally {
-            releaseBody.countDown();
-        }
+            assertTimeoutPreemptively(Duration.ofSeconds(6), () ->
+                expect(ErrorCode.UPSTREAM_UNAVAILABLE, incoming, authorization));
+        } finally { releaseBody.countDown(); }
+    }
+    @Test void gatewayUnauthorizedIsNotHiddenByStalledErrorBody() throws Exception {
+        expectErrorBeforeStalledBody(401, ErrorCode.AUTHENTICATION_REQUIRED);
+    }
+
+    @Test void petNotFoundIsNotHiddenByStalledErrorBody() throws Exception {
+        expectErrorBeforeStalledBody(404, ErrorCode.NOT_FOUND);
+    }
+
+    private void expectErrorBeforeStalledBody(int httpStatus, ErrorCode expected) throws Exception {
+        CountDownLatch releaseBody = new CountDownLatch(1);
+        gateway.createContext("/pet-service/api/pets/" + PET, exchange -> {
+            exchange.sendResponseHeaders(httpStatus, 0);
+            exchange.getResponseBody().write(1);
+            exchange.getResponseBody().flush();
+            try { releaseBody.await(10, TimeUnit.SECONDS); }
+            catch (InterruptedException exception) { Thread.currentThread().interrupt(); }
+            finally { exchange.close(); }
+        });
+        String authorization = bearer(OWNER);
+        var incoming = request(validToken(), authorization);
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(2), () -> expect(expected, incoming, authorization));
+        } finally { releaseBody.countDown(); }
     }
 
 }
