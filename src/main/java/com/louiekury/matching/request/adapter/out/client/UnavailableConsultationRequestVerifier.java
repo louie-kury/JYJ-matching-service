@@ -53,8 +53,7 @@ public class UnavailableConsultationRequestVerifier implements ConsultationReque
 
         verifyPet(authorization, petId);
 
-        // 진료 과목 검증은 이슈 #9에서 연결합니다.
-        throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
+        return caregiverId;
     }
 
     @Override

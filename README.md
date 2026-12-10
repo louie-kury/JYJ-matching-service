@@ -68,19 +68,19 @@ MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. �
 ## 진료 과목 검증
 
 - 상담 기능은 매칭 서비스에 포함되며 진료 과목 목록은 매칭 DB의 `medical_subject`에서 관리합니다. 공통 ERD는 `svc_care.medical_subject`로 표기되어 있어 문서 동기화가 필요합니다.
-- 상담 신청의 진료 과목 유효성 검증은 아직 연결되지 않아 정상 신청도 503을 반환하고 저장하지 않습니다. 실제 Gateway·Pet 연동은 검증되지 않았습니다.
+- 상담 신청은 매칭 DB의 진료 과목 UUID 존재 여부를 검증합니다. 존재하지 않는 과목은 400으로 거절합니다. 실제 Gateway·Pet 연동은 검증되지 않았습니다.
 
 ## 상담 신청 API 구현 현황
 
 - `POST /api/consultations`의 입력 검사와 저장 연결은 부분 구현 상태입니다. Bearer 형식의 `Authorization`과 `Idempotency-Key`가 필요합니다.
 - Gateway가 전달한 `X-Account-Id`와 `X-Internal-Token`을 검증하고, Bearer 토큰의 보호자 식별자가 일치하는지 확인합니다. 이후 동일한 Bearer 토큰으로 Gateway의 `GET /pet-service/api/pets/{petId}`를 호출합니다. Bearer 토큰 자체의 유효성은 Gateway에서 확인해야 합니다.
 - 인증과 반려동물 확인에는 환경 변수 `MATCHING_AUTH_INTERNAL_TOKEN_SECRET`과 `MATCHING_GATEWAY_BASE_URL`이 필요합니다. 비밀값은 Gateway 내부 토큰 서명 설정과 일치해야 하며 UTF-8 기준 32바이트 이상이어야 합니다. Gateway 주소는 신뢰할 수 있는 HTTPS 기본 주소로 설정합니다. 단일 `test` 프로필의 `127.0.0.1`에 한해서만 HTTP를 허용합니다.
-- Gateway 매칭 라우트 활성화와 실제 Gateway·Pet 연동은 아직 검증되지 않았습니다. 인증과 반려동물 확인에 성공하더라도 진료 과목 검증 연동 전에는 503을 반환하고 신청을 저장하지 않습니다.
+- Gateway 매칭 라우트 활성화와 실제 Gateway·Pet 연동은 아직 검증되지 않았습니다. 인증, 반려동물 확인과 진료 과목 검증을 통과해야 신청을 저장합니다.
 - 이미지 첨부는 아직 지원하지 않습니다. `mediaIds`는 생략하거나 `null`, 빈 배열로 보낼 수 있습니다.
-- 향후 검증을 통과해 저장되면 응답의 `requestId`는 매칭 요청의 UUID입니다. 실제 상담의 ID가 아니며, 상담 서비스와의 ID 연결은 아직 구현되지 않았습니다.
+- 검증을 통과해 저장되면 응답의 `requestId`는 매칭 요청의 UUID입니다. 실제 상담의 ID가 아니며, 상담 서비스와의 ID 연결은 아직 구현되지 않았습니다.
 
 ## 진료과목 목록
 
-`GET /api/medical-subjects`는 Gateway 내부 인증과 Bearer 토큰이 필요하며 `data` 배열에 `medicalSubjectId`(UUID)와 `name`을 반환합니다. 필요한 초기 데이터는 내과, 외과, 피부과, 안과, 치과, 기타이며 서비스가 자동으로 삽입하지 않습니다. 기존 UUID는 `MedicalSubjectIntegrationTest`에서 확인할 수 있습니다. 과목의 사용 중지 및 관리 기능은 아직 없습니다. 상담 신청 시 과목 검증 연결은 #9에서 진행하며 이 API만으로 신청이 가능해지는 것은 아닙니다. 실제 Gateway와 DB 연동은 별도 검증이 필요합니다.
+`GET /api/medical-subjects`는 Gateway 내부 인증과 Bearer 토큰이 필요하며 `data` 배열에 `medicalSubjectId`(UUID)와 `name`을 반환합니다. 필요한 초기 데이터는 내과, 외과, 피부과, 안과, 치과, 기타이며 서비스가 자동으로 삽입하지 않습니다. 기존 UUID는 `MedicalSubjectIntegrationTest`에서 확인할 수 있습니다. 과목의 사용 중지 및 관리 기능은 아직 없습니다. 상담 신청 시 동일한 진료 과목 데이터의 UUID 존재 여부를 검증합니다. 실제 Gateway와 DB 연동은 별도 검증이 필요합니다.
 
 기존 배포 DB는 현재 스키마 및 진료과목 UUID와의 호환성을 별도로 확인해야 합니다. 서비스는 기존 DB 구조나 데이터를 자동으로 이관하지 않습니다.

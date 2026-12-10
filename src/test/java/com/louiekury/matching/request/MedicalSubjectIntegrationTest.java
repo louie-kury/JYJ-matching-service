@@ -3,6 +3,8 @@ package com.louiekury.matching.request;
 import java.util.Map;
 import java.util.stream.Collectors;
 import com.louiekury.matching.request.application.port.in.GetMedicalSubjectsUseCase;
+import com.louiekury.matching.request.application.port.out.MedicalSubjectExistsPort;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties = "spring.autoconfigure.exclude=")
 class MedicalSubjectIntegrationTest {
     @Autowired GetMedicalSubjectsUseCase subjects;
+    @Autowired MedicalSubjectExistsPort subjectExistence;
     @Autowired JdbcTemplate jdbc;
 
     @Test void initialSubjectsHaveStableIdsAndNames() {
@@ -28,6 +31,14 @@ class MedicalSubjectIntegrationTest {
             "c642b014-4e47-4df8-ad99-40d4e4bd0005", "치과",
             "c642b014-4e47-4df8-ad99-40d4e4bd0006", "기타");
         expected.forEach((id, name) -> assertEquals(name, actual.get(id), id));
+    }
+
+    @Test void existingSubjectIsRecognized() {
+        assertTrue(subjectExistence.exists(UUID.fromString("c642b014-4e47-4df8-ad99-40d4e4bd0001")));
+    }
+
+    @Test void unknownSubjectIsNotRecognized() {
+        assertFalse(subjectExistence.exists(UUID.randomUUID()));
     }
 
     @Test void duplicateUuidIsRejected() {

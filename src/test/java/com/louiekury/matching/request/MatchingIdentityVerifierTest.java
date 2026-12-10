@@ -79,9 +79,9 @@ class MatchingIdentityVerifierTest {
         assertEquals(code, exception.getErrorCode());
     }
 
-    @Test void validIdentityAndPetStillFailClosedForUnimplementedSubject() throws Exception {
+    @Test void validIdentityAndOwnedPetReturnsAuthenticatedOwner() throws Exception {
         String bearer = bearer(OWNER);
-        expect(ErrorCode.UPSTREAM_UNAVAILABLE, request(validToken(), bearer), bearer);
+        assertEquals(OWNER, verifier(request(validToken(), bearer)).verify(bearer, PET, SUBJECT));
         assertEquals(1, calls.get());
         assertEquals(bearer, forwarded.get());
         assertEquals("/pet-service/api/pets/" + PET, path.get());
@@ -158,7 +158,7 @@ class MatchingIdentityVerifierTest {
         var incoming = request(validToken(), authorization);
         try {
             assertTimeoutPreemptively(Duration.ofSeconds(5),
-                () -> expect(ErrorCode.UPSTREAM_UNAVAILABLE, incoming, authorization));
+                () -> assertEquals(OWNER, verifier(incoming).verify(authorization, PET, SUBJECT)));
         } finally {
             releaseBody.countDown();
         }
