@@ -27,6 +27,8 @@ API 문서는 기본적으로 비활성화됩니다. 개발 환경에서 `SWAGGE
 
 GitHub 저장소의 **Settings → Environments**에서 `dev`와 `prod`에 각각 해당 환경의 값을 등록합니다. 이미지 게시와 배포 설정은 같은 이름의 Secret을 먼저 읽고, 비어 있으면 Variable을 읽습니다. 개발 DB 설정은 아래 우선순위를 따릅니다. 비밀번호, 토큰, SSH 개인키는 Secrets에 등록하는 것을 권장합니다.
 
+배포는 DB 준비 확인 전까지 보류됩니다. 각 환경의 DB에서 현재 서비스에 필요한 테이블·컬럼·제약 조건과 진료과목 초기 데이터 및 기존 데이터 호환성을 확인한 뒤, GitHub **Settings → Environments**의 `dev`에는 `MATCHING_DEV_DB_SCHEMA_READY`, `prod`에는 `MATCHING_PROD_DB_SCHEMA_READY` 변수를 각각 `true`로 설정합니다. 설정하지 않거나 다른 값이면 자동·수동 배포가 컨테이너 교체 전에 실패합니다. 이 변수는 확인 사실을 기록할 뿐 DB를 직접 검사하지 않습니다. DB 연결 대상이나 스키마가 바뀌면 해당 변수를 지우고 다시 확인하세요.
+
 CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지 게시와 배포 모두 `DOCKER_USERNAME`, `DOCKER_PASSWORD`로 Docker Hub에 로그인합니다. 배포 워크플로는 서비스 정의를 Compose의 표준 입력으로 전달합니다. Compose는 해당 실행의 환경변수를 컨테이너에 전달하고, 필수값이 비어 있으면 컨테이너를 교체하기 전에 배포를 중단합니다.
 
 | 권장 등록 위치 | 이름 | 용도 |

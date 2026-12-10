@@ -13,6 +13,12 @@ jobs:
     runs-on: [self-hosted, Windows]
     environment: dev
     steps:
+      - name: DB 준비 상태 확인
+        if: ${{ vars.MATCHING_DEV_DB_SCHEMA_READY != 'true' }}
+        shell: powershell
+        run: |
+          throw '개발 DB 스키마와 초기 데이터 확인 후 MATCHING_DEV_DB_SCHEMA_READY를 true로 설정하세요.'
+
       - name: Docker Hub 로그인
         uses: docker/login-action@v3
         with:
