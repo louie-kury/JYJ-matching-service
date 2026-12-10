@@ -48,4 +48,5 @@ eureka:
     service-url:
       defaultZone: ${EUREKA_SERVER_URL:http://192.168.10.137:8761/eureka/}
   instance:
-    prefer-ip-address: ${EUREKA_PREFER_IP_ADDRESS:true}
+    prefer-ip-address: ${EUREKA_PREFER_IP_ADDRESS:false}
+    hostname: ${EUREKA_INSTANCE_HOSTNAME:matching-service}
