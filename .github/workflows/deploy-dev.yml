@@ -52,6 +52,8 @@ jobs:
               environment:
                 SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?}
                 EUREKA_SERVER_URL: ${EUREKA_SERVER_URL:?}
+                EUREKA_INSTANCE_HOSTNAME: matching-service
+                EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
                 SWAGGER_ENABLED: ${SWAGGER_ENABLED:?}
                 SWAGGER_API_DOCS_PATH: ${SWAGGER_API_DOCS_PATH:?}
                 MYSQL_URL: ${MYSQL_URL:?}
