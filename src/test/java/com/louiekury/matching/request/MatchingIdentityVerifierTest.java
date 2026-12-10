@@ -22,6 +22,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.env.MockEnvironment;
 import static org.junit.jupiter.api.Assertions.*;
 
 class MatchingIdentityVerifierTest {
@@ -72,7 +73,12 @@ class MatchingIdentityVerifierTest {
         return request;
     }
     private UnavailableConsultationRequestVerifier verifier(MockHttpServletRequest request) {
-        return new UnavailableConsultationRequestVerifier(request, SECRET, "http://127.0.0.1:" + gateway.getAddress().getPort(), "test");
+        return new UnavailableConsultationRequestVerifier(request, SECRET, "http://127.0.0.1:" + gateway.getAddress().getPort(), profiles("test"));
+    }
+    private MockEnvironment profiles(String value) {
+        var environment = new MockEnvironment();
+        if (!value.isBlank()) environment.setActiveProfiles(value.split(","));
+        return environment;
     }
     private void expect(ErrorCode code, MockHttpServletRequest request, String bearer) {
         BusinessException exception = assertThrows(BusinessException.class, () -> verifier(request).verify(bearer, PET, SUBJECT));
@@ -130,11 +136,97 @@ class MatchingIdentityVerifierTest {
     @Test void plaintextGatewayInProductionIsRejected() throws Exception {
         String bearer = bearer(OWNER);
         var request = request(validToken(), bearer);
-        var verifier = new UnavailableConsultationRequestVerifier(request, SECRET, "http://127.0.0.1:" + gateway.getAddress().getPort(), "prod");
+        var verifier = new UnavailableConsultationRequestVerifier(request, SECRET, "http://127.0.0.1:" + gateway.getAddress().getPort(), profiles("prod"));
         var error = assertThrows(BusinessException.class, () -> verifier.verify(bearer, PET, SUBJECT));
         assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, error.getErrorCode());
         assertEquals(0, calls.get());
     }
+    @Test void developmentProfileAllowsConfiguredHttpGateway() throws Exception {
+        String authorization = bearer(OWNER);
+        var verifier = new UnavailableConsultationRequestVerifier(request(validToken(), authorization), SECRET,
+            "http://localhost:" + gateway.getAddress().getPort(), profiles("dev"));
+        assertEquals(OWNER, verifier.verify(authorization, PET, SUBJECT));
+        assertEquals(authorization, forwarded.get());
+        assertEquals("/pet-service/api/pets/" + PET, path.get());
+    }
+
+    @Test void missingProfileRejectsHttpGateway() throws Exception {
+        assertHttpRejectedForProfile("");
+    }
+
+    @Test void multipleProfilesRejectHttpGateway() throws Exception {
+        assertHttpRejectedForProfile("dev,prod");
+    }
+
+    @Test void testProfileRejectsNonLoopbackHttpGateway() throws Exception {
+        assertHttpRejectedForProfile("test");
+    }
+
+    private void assertHttpRejectedForProfile(String profile) throws Exception {
+        String authorization = bearer(OWNER);
+        var verifier = new UnavailableConsultationRequestVerifier(request(validToken(), authorization), SECRET,
+            "http://localhost:" + gateway.getAddress().getPort(), profiles(profile));
+        var error = assertThrows(BusinessException.class, () -> verifier.verify(authorization, PET, SUBJECT));
+        assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, error.getErrorCode());
+        assertEquals(0, calls.get());
+    }
+
+    @Test void developmentRejectsGatewayUrlWithPath() throws Exception {
+        assertDevelopmentUrlRejected("/unexpected");
+    }
+
+    @Test void developmentRejectsGatewayUrlWithQuery() throws Exception {
+        assertDevelopmentUrlRejected("?unexpected=value");
+    }
+
+    @Test void developmentRejectsGatewayUrlWithFragment() throws Exception {
+        assertDevelopmentUrlRejected("#unexpected");
+    }
+
+    private void assertDevelopmentUrlRejected(String suffix) throws Exception {
+        String authorization = bearer(OWNER);
+        var verifier = new UnavailableConsultationRequestVerifier(request(validToken(), authorization), SECRET,
+            "http://127.0.0.1:" + gateway.getAddress().getPort() + suffix, profiles("dev"));
+        var error = assertThrows(BusinessException.class, () -> verifier.verify(authorization, PET, SUBJECT));
+        assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, error.getErrorCode());
+        assertEquals(0, calls.get());
+    }
+
+    @Test void developmentRejectsGatewayUrlWithUserInfo() throws Exception {
+        String authorization = bearer(OWNER);
+        var verifier = new UnavailableConsultationRequestVerifier(request(validToken(), authorization), SECRET,
+            "http://name@127.0.0.1:" + gateway.getAddress().getPort(), profiles("dev"));
+        var error = assertThrows(BusinessException.class, () -> verifier.verify(authorization, PET, SUBJECT));
+        assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, error.getErrorCode());
+        assertEquals(0, calls.get());
+    }
+
+    @Test void developmentDoesNotForwardBearerOnRedirect() throws Exception {
+        AtomicInteger redirected = new AtomicInteger();
+        HttpServer destination = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        destination.createContext("/", exchange -> {
+            redirected.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        destination.start();
+        gateway.createContext("/pet-service/api/pets/" + PET, exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:" + destination.getAddress().getPort() + "/");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        try {
+            String authorization = bearer(OWNER);
+            var verifier = new UnavailableConsultationRequestVerifier(request(validToken(), authorization), SECRET,
+                "http://127.0.0.1:" + gateway.getAddress().getPort(), profiles("dev"));
+            var error = assertThrows(BusinessException.class, () -> verifier.verify(authorization, PET, SUBJECT));
+            assertEquals(ErrorCode.UPSTREAM_UNAVAILABLE, error.getErrorCode());
+            assertEquals(0, redirected.get());
+        } finally {
+            destination.stop(0);
+        }
+    }
+
     @Test void gatewayFailureIsUnavailable() throws Exception {
         status.set(503);
         String bearer = bearer(OWNER);

@@ -37,7 +37,7 @@ CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지
 | Variables | `MYSQL_URL` | 인증 정보가 없는 MySQL JDBC URL |
 | Variables | `MYSQL_USERNAME` | 매칭 DB 사용자 |
 | Secrets | `MYSQL_PASSWORD` | 매칭 DB 비밀번호 |
-| Variables | `MATCHING_GATEWAY_BASE_URL` | Gateway의 HTTPS 기본 주소 |
+| Variables | `MATCHING_GATEWAY_BASE_URL` | 신뢰할 수 있는 Gateway 기본 주소. 운영은 HTTPS, 개발은 HTTP 허용 |
 | Secrets | `MATCHING_AUTH_INTERNAL_TOKEN_SECRET` | Gateway와 공유하는 내부 토큰 서명 키. UTF-8 기준 32바이트 이상 |
 | Secrets | `DOCKER_USERNAME`, `DOCKER_PASSWORD` | Docker Hub 계정과 이미지 게시·가져오기용 토큰 |
 | Secrets (`prod`만) | `EC2_HOST`, `EC2_SSH_KEY`, `EC2_KNOWN_HOSTS` | 운영 호스트, SSH 개인키, 해당 호스트의 검증된 known_hosts 항목 |
@@ -74,7 +74,7 @@ MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. �
 
 - `POST /api/consultations`의 입력 검사와 저장 연결은 부분 구현 상태입니다. Bearer 형식의 `Authorization`과 `Idempotency-Key`가 필요합니다.
 - Gateway가 전달한 `X-Account-Id`와 `X-Internal-Token`을 검증하고, Bearer 토큰의 보호자 식별자가 일치하는지 확인합니다. 이후 동일한 Bearer 토큰으로 Gateway의 `GET /pet-service/api/pets/{petId}`를 호출합니다. Bearer 토큰 자체의 유효성은 Gateway에서 확인해야 합니다.
-- 인증과 반려동물 확인에는 환경 변수 `MATCHING_AUTH_INTERNAL_TOKEN_SECRET`과 `MATCHING_GATEWAY_BASE_URL`이 필요합니다. 비밀값은 Gateway 내부 토큰 서명 설정과 일치해야 하며 UTF-8 기준 32바이트 이상이어야 합니다. Gateway 주소는 신뢰할 수 있는 HTTPS 기본 주소로 설정합니다. 단일 `test` 프로필의 `127.0.0.1`에 한해서만 HTTP를 허용합니다.
+- 인증과 반려동물 확인에는 환경 변수 `MATCHING_AUTH_INTERNAL_TOKEN_SECRET`과 `MATCHING_GATEWAY_BASE_URL`이 필요합니다. 비밀값은 Gateway 내부 토큰 서명 설정과 일치해야 하며 UTF-8 기준 32바이트 이상이어야 합니다. Gateway 주소는 신뢰할 수 있는 기본 주소로 설정합니다. 단일 `dev` 프로필에서는 HTTP를 허용하고 운영을 포함한 그 외 환경에서는 HTTPS를 사용합니다. 단일 `test` 프로필의 `127.0.0.1`은 HTTP를 허용합니다. 개발 환경에서 HTTP로 호출하면 사용자 Bearer 토큰이 암호화되지 않으므로 신뢰할 수 있는 격리된 네트워크에서만 사용해야 합니다.
 - Gateway 매칭 라우트 활성화와 실제 Gateway·Pet 연동은 아직 검증되지 않았습니다. 인증, 반려동물 확인과 진료 과목 검증을 통과해야 신청을 저장합니다.
 - 이미지 첨부는 아직 지원하지 않습니다. `mediaIds`는 생략하거나 `null`, 빈 배열로 보낼 수 있습니다.
 - 검증을 통과해 저장되면 응답의 `requestId`는 매칭 요청의 UUID입니다. 실제 상담의 ID가 아니며, 상담 서비스와의 ID 연결은 아직 구현되지 않았습니다.
