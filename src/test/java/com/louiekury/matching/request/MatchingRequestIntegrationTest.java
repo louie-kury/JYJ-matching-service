@@ -4,6 +4,11 @@ import com.louiekury.matching.request.application.exception.IdempotencyConflictE
 import com.louiekury.matching.request.application.port.in.dto.MatchingRequest;
 import com.louiekury.matching.request.application.port.in.dto.MatchingRequestInput;
 import com.louiekury.matching.request.application.service.MatchingRequestService;
+import com.louiekury.matching.request.application.port.in.GetMatchingStatusUseCase;
+import com.louiekury.matching.request.application.port.out.ConsultationRequestVerifier;
+import com.louiekury.matching.shared.exception.BusinessException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
@@ -24,6 +29,8 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties = "spring.autoconfigure.exclude=")
 class MatchingRequestIntegrationTest {
     @Autowired MatchingRequestService service;
+    @Autowired GetMatchingStatusUseCase status;
+    @MockitoBean ConsultationRequestVerifier verifier;
     @Autowired JdbcTemplate jdbc;
     @Autowired DataSource dataSource;
     UUID owner = UUID.randomUUID();
@@ -168,4 +175,80 @@ class MatchingRequestIntegrationTest {
             assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM consultation_request WHERE caregiver_uuid = ?", Integer.class, owner.toString()));
         } finally { executor.shutdownNow(); }
     }
+    @Test void ownerStatusReadPreservesUnexpiredRequest() {
+        MatchingRequest request = service.create(input("status-live", pet));
+        when(verifier.authenticate("owner")).thenReturn(owner);
+        assertEquals("MATCHING", status.getMatchingStatus("owner", request.getId()).getStatus());
+        assertEquals("MATCHING", service.find(owner, request.getId()).orElseThrow().getStatus());
+    }
+
+    @Test void ownerStatusReadExpiresOverdueRequest() {
+        MatchingRequest request = service.create(input("status-overdue", pet));
+        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE uuid = ?", request.getId().toString());
+        when(verifier.authenticate("owner")).thenReturn(owner);
+        assertEquals("MATCHING", service.find(owner, request.getId()).orElseThrow().getStatus());
+        assertEquals("EXPIRED", status.getMatchingStatus("owner", request.getId()).getStatus());
+        assertEquals("EXPIRED", service.find(owner, request.getId()).orElseThrow().getStatus());
+    }
+
+    @Test void otherOwnerCannotExpireOverdueRequest() {
+        MatchingRequest request = service.create(input("status-other", pet));
+        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE uuid = ?", request.getId().toString());
+        when(verifier.authenticate("other")).thenReturn(UUID.randomUUID());
+        assertThrows(BusinessException.class, () -> status.getMatchingStatus("other", request.getId()));
+        assertEquals("MATCHING", service.find(owner, request.getId()).orElseThrow().getStatus());
+    }
+
+    @Test void statusReadAndAssignmentCannotProduceConflictingResults() throws Exception {
+        MatchingRequest request = service.create(input("status-race", pet));
+        when(verifier.authenticate("owner")).thenReturn(owner);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            var read = executor.submit(() -> { start.await(); return status.getMatchingStatus("owner", request.getId()); });
+            var assign = executor.submit(() -> { start.await(); return service.assign(request.getId(), UUID.randomUUID(), UUID.randomUUID()); });
+            start.countDown();
+            MatchingRequest observed = read.get(10, TimeUnit.SECONDS);
+            boolean assigned = assign.get(10, TimeUnit.SECONDS);
+            MatchingRequest stored = service.find(owner, request.getId()).orElseThrow();
+            if (assigned) {
+                assertEquals("MATCHED", stored.getStatus());
+                assertTrue(observed.getStatus().equals("MATCHING") || observed.getStatus().equals("MATCHED"));
+            } else {
+                assertEquals("EXPIRED", stored.getStatus());
+                assertEquals("EXPIRED", observed.getStatus());
+            }
+        } finally { executor.shutdownNow(); }
+    }
+
+    @Test void requestDueAtDatabaseTimeExpiresOnStatusRead() {
+        MatchingRequest request = service.create(input("status-boundary", pet));
+        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) WHERE uuid = ?", request.getId().toString());
+        when(verifier.authenticate("owner")).thenReturn(owner);
+        assertEquals("EXPIRED", status.getMatchingStatus("owner", request.getId()).getStatus());
+        assertEquals("EXPIRED", service.find(owner, request.getId()).orElseThrow().getStatus());
+    }
+
+    @Test void statusReadAndCancellationCannotProduceConflictingResults() throws Exception {
+        MatchingRequest request = service.create(input("status-cancel-race", pet));
+        when(verifier.authenticate("owner")).thenReturn(owner);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+            var read = executor.submit(() -> { start.await(); return status.getMatchingStatus("owner", request.getId()); });
+            var cancel = executor.submit(() -> { start.await(); return service.cancel(owner, request.getId()); });
+            start.countDown();
+            MatchingRequest observed = read.get(10, TimeUnit.SECONDS);
+            boolean cancelled = cancel.get(10, TimeUnit.SECONDS);
+            MatchingRequest stored = service.find(owner, request.getId()).orElseThrow();
+            if (cancelled) {
+                assertEquals("CANCELLED", stored.getStatus());
+                assertTrue(observed.getStatus().equals("MATCHING") || observed.getStatus().equals("CANCELLED"));
+            } else {
+                assertEquals("EXPIRED", stored.getStatus());
+                assertEquals("EXPIRED", observed.getStatus());
+            }
+        } finally { executor.shutdownNow(); }
+    }
+
 }

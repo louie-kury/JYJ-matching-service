@@ -63,6 +63,12 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
             (rs, n) -> map(rs), caregiverId.toString(), requestId.toString()).stream().findFirst();
     }
 
+    @Override
+    public Optional<MatchingRequest> findForUpdate(UUID caregiverId, UUID requestId) {
+        return jdbc.query("SELECT * FROM consultation_request WHERE caregiver_uuid = ? AND uuid = ? FOR UPDATE",
+            (rs, n) -> map(rs), caregiverId.toString(), requestId.toString()).stream().findFirst();
+    }
+
     private MatchingRequest map(ResultSet rs) throws SQLException {
 
         long id = rs.getLong("id");
