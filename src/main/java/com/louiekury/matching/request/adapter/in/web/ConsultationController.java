@@ -5,6 +5,7 @@ import com.louiekury.matching.request.adapter.in.web.dto.response.ConsultationRe
 
 import com.louiekury.matching.global.web.response.ApiResponse;
 import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -20,6 +21,7 @@ public class ConsultationController {
 
     private final ConsultationWebAdapter adapter;
 
+    @Operation(summary = "상담 신청")
     @PostMapping
     public ResponseEntity<ApiResponse<ConsultationResponse>> apply(
         @RequestHeader(value = "Authorization", required = false) String authorization,
