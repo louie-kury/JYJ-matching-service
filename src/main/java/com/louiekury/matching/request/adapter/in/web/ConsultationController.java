@@ -23,7 +23,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import com.louiekury.matching.request.application.service.GetConsultationListService;
+import com.louiekury.matching.request.application.port.in.GetConsultationListUseCase;
 import com.louiekury.matching.request.application.port.in.dto.ConsultationListPage;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -34,7 +34,7 @@ public class ConsultationController {
 
     private final ConsultationWebAdapter adapter;
     private final ConsultationRequestVerifier verifier;
-    private final GetConsultationListService consultationList;
+    private final GetConsultationListUseCase consultationList;
 
     @Operation(summary = "내 매칭 요청 목록 조회 (상담 이력 연동 전)")
     @GetMapping

@@ -1,5 +1,6 @@
 package com.louiekury.matching.request.application.service;
 
+import com.louiekury.matching.request.application.port.in.GetConsultationListUseCase;
 import com.louiekury.matching.request.application.port.in.dto.ConsultationListPage;
 import com.louiekury.matching.request.application.port.out.ConsultationListStore;
 import com.louiekury.matching.request.application.port.out.ConsultationRequestVerifier;
@@ -14,12 +15,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
-public class GetConsultationListService {
+public class GetConsultationListService implements GetConsultationListUseCase {
 
     private static final Set<String> STATUSES = Set.of("MATCHING", "MATCHED", "CANCELLED", "EXPIRED");
     private final ConsultationRequestVerifier verifier;
     private final ConsultationListStore store;
 
+    @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ConsultationListPage get(String authorization, String petId, String status, String page, String size) {
 
