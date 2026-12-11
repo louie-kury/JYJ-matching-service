@@ -251,4 +251,42 @@ class MatchingRequestIntegrationTest {
         } finally { executor.shutdownNow(); }
     }
 
+    @Test void overdueStatusReadAndAssignmentRaceExpiresRequest() throws Exception {
+        assertOverdueStatusReadRace(false);
+    }
+
+    @Test void overdueStatusReadAndCancellationRaceExpiresRequest() throws Exception {
+        assertOverdueStatusReadRace(true);
+    }
+
+    private void assertOverdueStatusReadRace(boolean cancel) throws Exception {
+        MatchingRequest request = service.create(input("overdue-status-race", pet));
+        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE uuid = ?",
+            request.getId().toString());
+        when(verifier.authenticate("owner")).thenReturn(owner);
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            var read = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return status.getMatchingStatus("owner", request.getId());
+            });
+            var transition = executor.submit(() -> {
+                ready.countDown();
+                start.await();
+                return cancel ? service.cancel(owner, request.getId())
+                    : service.assign(request.getId(), UUID.randomUUID(), UUID.randomUUID());
+            });
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            assertFalse(transition.get(10, TimeUnit.SECONDS));
+            assertEquals("EXPIRED", read.get(10, TimeUnit.SECONDS).getStatus());
+            assertEquals("EXPIRED", service.find(owner, request.getId()).orElseThrow().getStatus());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
 }
