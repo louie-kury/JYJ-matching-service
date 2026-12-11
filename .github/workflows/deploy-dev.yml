@@ -34,7 +34,7 @@ jobs:
                 github.event_name == 'workflow_dispatch' && (secrets.IMAGE_TAG || vars.IMAGE_TAG) || github.sha) }}
           COMPOSE_PROJECT_NAME: ${{ secrets.COMPOSE_PROJECT_NAME || vars.COMPOSE_PROJECT_NAME || 'matching-service' }}
           COMPOSE_DISABLE_ENV_FILE: 'true'
-          DOCKER_NETWORK: ${{ secrets.DOCKER_NETWORK || vars.DOCKER_NETWORK || 'louiekury-network' }}
+          DOCKER_NETWORK: ${{ secrets.DOCKER_NETWORK || vars.DOCKER_NETWORK || 'pawintalk-network' }}
           SPRING_PROFILES_ACTIVE: ${{ secrets.SPRING_PROFILES_ACTIVE || vars.SPRING_PROFILES_ACTIVE || 'dev' }}
           EUREKA_SERVER_URL: ${{ secrets.EUREKA_SERVER_URL || vars.EUREKA_SERVER_URL }}
           SWAGGER_ENABLED: ${{ vars.SWAGGER_ENABLED || 'false' }}
