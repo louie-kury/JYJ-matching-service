@@ -6,12 +6,14 @@ import com.louiekury.matching.request.application.port.in.dto.MatchingRequestInp
 import com.louiekury.matching.request.application.port.out.ConsultationRequestVerifier;
 import com.louiekury.matching.request.application.service.MatchingRequestService;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import com.louiekury.matching.shared.exception.BusinessException;
+import com.louiekury.matching.shared.exception.ErrorCode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -137,6 +140,124 @@ class MatchingOfferSchedulerIntegrationTest {
             boolean cancelled = cancel.get(10, TimeUnit.SECONDS);
             assertNotEquals(accepted, cancelled);
             assertEquals(accepted ? "MATCHED" : "CANCELLED", jdbc.queryForObject("SELECT status FROM consultation_request WHERE uuid = ?", String.class, requestId.toString()));
+        } finally { pool.shutdownNow(); }
+    }
+
+    @Test void repeatedAcceptanceReturnsSameMatchWithoutDuplicateAssignment() {
+        candidate(firstVet, firstHospital, "0.001000");
+        scheduler.generate();
+        UUID offer = offerId(requestId);
+        UUID account = vetAccount(firstVet);
+        var first = offerService.accept(account, offer);
+        var retry = offerService.accept(account, offer);
+        assertEquals(requestId, first.getRequestId());
+        assertEquals("MATCHED", first.getStatus());
+        assertEquals(first.getOfferId(), retry.getOfferId());
+        assertEquals(first.getRequestId(), retry.getRequestId());
+        assertEquals("MATCHED", retry.getStatus());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM active_vet_assignment WHERE vet_uuid = ? AND request_uuid = ?", Integer.class, firstVet.toString(), requestId.toString()));
+    }
+
+    @Test void failedOfferUpdateRollsBackRequestAndReservation() {
+        candidate(firstVet, firstHospital, "0.001000");
+        scheduler.generate();
+        UUID offer = offerId(requestId);
+        jdbc.execute("CREATE TRIGGER test_reject_offer_update BEFORE UPDATE ON match_offer FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test rollback'");
+        try {
+            DataAccessException failure = assertThrows(DataAccessException.class, () -> offerService.accept(vetAccount(firstVet), offer));
+            SQLException cause = assertInstanceOf(SQLException.class, failure.getMostSpecificCause());
+            assertEquals("45000", cause.getSQLState());
+            assertEquals("test rollback", cause.getMessage());
+            assertEquals("MATCHING", jdbc.queryForObject("SELECT status FROM consultation_request WHERE uuid = ?", String.class, requestId.toString()));
+            assertEquals("OFFERED", jdbc.queryForObject("SELECT status FROM match_offer WHERE uuid = ?", String.class, offer.toString()));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM active_vet_assignment WHERE vet_uuid = ?", Integer.class, firstVet.toString()));
+        } finally { jdbc.execute("DROP TRIGGER IF EXISTS test_reject_offer_update"); }
+    }
+
+    @Test void beforeOfferDeadlineAcceptanceSucceeds() {
+        candidate(firstVet, firstHospital, "0.001000");
+        scheduler.generate();
+        UUID offer = offerId(requestId);
+        jdbc.update("UPDATE match_offer SET respond_by = UTC_TIMESTAMP(6) + INTERVAL 20 SECOND WHERE uuid = ?", offer.toString());
+        assertEquals("MATCHED", offerService.accept(vetAccount(firstVet), offer).getStatus());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0", "-1"})
+    void acceptanceAfterOfferDeadlineIsRejected(int seconds) {
+        candidate(firstVet, firstHospital, "0.001000");
+        scheduler.generate();
+        UUID offer = offerId(requestId);
+        jdbc.update("UPDATE match_offer SET respond_by = TIMESTAMPADD(SECOND, ?, UTC_TIMESTAMP(6)) WHERE uuid = ?", seconds, offer.toString());
+        assertThrows(BusinessException.class, () -> offerService.accept(vetAccount(firstVet), offer));
+        assertEquals("MATCHING", jdbc.queryForObject("SELECT status FROM consultation_request WHERE uuid = ?", String.class, requestId.toString()));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM active_vet_assignment WHERE vet_uuid = ?", Integer.class, firstVet.toString()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"OFFER", "REQUEST"})
+    void acceptanceExactlyAtDeadlineIsRejected(String deadline) {
+        candidate(firstVet, firstHospital, "0.001000");
+        scheduler.generate();
+        UUID offer = offerId(requestId);
+        UUID account = vetAccount(firstVet);
+        BusinessException failure = assertThrows(BusinessException.class, () ->
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                long epoch = jdbc.queryForObject("SELECT UNIX_TIMESTAMP()", Long.class);
+                jdbc.execute("SET timestamp = " + epoch);
+                try {
+                    if ("OFFER".equals(deadline)) {
+                        jdbc.update("UPDATE match_offer SET respond_by = UTC_TIMESTAMP(6) WHERE uuid = ?", offer.toString());
+                        assertEquals(1, jdbc.queryForObject("SELECT respond_by = UTC_TIMESTAMP(6) FROM match_offer WHERE uuid = ?", Integer.class, offer.toString()));
+                    } else {
+                        jdbc.update("UPDATE consultation_request SET expire_at = UTC_TIMESTAMP(6) WHERE uuid = ?", requestId.toString());
+                        assertEquals(1, jdbc.queryForObject("SELECT expire_at = UTC_TIMESTAMP(6) FROM consultation_request WHERE uuid = ?", Integer.class, requestId.toString()));
+                    }
+                    offerService.accept(account, offer);
+                } finally {
+                    jdbc.execute("SET timestamp = 0");
+                }
+            }));
+        assertEquals(ErrorCode.STATE_CONFLICT, failure.getErrorCode());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM active_vet_assignment WHERE vet_uuid = ?", Integer.class, firstVet.toString()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"CANCELLED", "EXPIRED"})
+    void cancelledOrExpiredRequestCannotBeAccepted(String status) {
+        candidate(firstVet, firstHospital, "0.001000");
+        scheduler.generate();
+        UUID offer = offerId(requestId);
+        jdbc.update("UPDATE consultation_request SET status = ? WHERE uuid = ?", status, requestId.toString());
+        assertThrows(BusinessException.class, () -> offerService.accept(vetAccount(firstVet), offer));
+        assertEquals(status, jdbc.queryForObject("SELECT status FROM consultation_request WHERE uuid = ?", String.class, requestId.toString()));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM active_vet_assignment WHERE vet_uuid = ?", Integer.class, firstVet.toString()));
+    }
+
+    @Test void differentVeterinariansCannotAcceptSameRequestConcurrently() throws Exception {
+        candidate(firstVet, firstHospital, "0.001000");
+        candidate(secondVet, secondHospital, "0.002000");
+        scheduler.generate();
+        UUID firstOffer = offerId(requestId);
+        UUID secondOffer = UUID.randomUUID();
+        jdbc.update("""
+            INSERT INTO match_offer (uuid, request_id, wave_id, vet_uuid, hospital_uuid, distance_m, score, status, offered_at, respond_by)
+            SELECT ?, request_id, wave_id, ?, ?, 222, 0, 'OFFERED', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL 30 SECOND
+              FROM match_offer WHERE uuid = ?
+            """, secondOffer.toString(), secondVet.toString(), secondHospital.toString(), firstOffer.toString());
+        jdbc.update("UPDATE match_offer SET respond_by = UTC_TIMESTAMP(6) + INTERVAL 30 SECOND WHERE uuid = ?", firstOffer.toString());
+        UUID firstAccount = vetAccount(firstVet);
+        UUID secondAccount = vetAccount(secondVet);
+        var pool = Executors.newFixedThreadPool(2);
+        try {
+            var start = new CountDownLatch(1);
+            var first = pool.submit(() -> { start.await(); return tryAccept(firstAccount, firstOffer); });
+            var second = pool.submit(() -> { start.await(); return tryAccept(secondAccount, secondOffer); });
+            start.countDown();
+            assertNotEquals(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+            assertEquals("MATCHED", jdbc.queryForObject("SELECT status FROM consultation_request WHERE uuid = ?", String.class, requestId.toString()));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM active_vet_assignment WHERE request_uuid = ?", Integer.class, requestId.toString()));
+            assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM match_offer WHERE request_id = (SELECT id FROM consultation_request WHERE uuid = ?) AND status = 'ACCEPTED'", Integer.class, requestId.toString()));
         } finally { pool.shutdownNow(); }
     }
 
