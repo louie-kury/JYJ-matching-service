@@ -38,7 +38,7 @@ class ConsultationDetailWebTest {
 
     @Test void ownerSeesSavedRequestData() throws Exception {
         when(verifier.authenticate("Bearer owner")).thenReturn(owner);
-        when(store.find(owner, request)).thenReturn(Optional.of(MatchingRequest.of(request, owner, pet, subject,
+        when(store.findForDetail(owner, request)).thenReturn(Optional.of(MatchingRequest.of(request, owner, pet, subject,
             "private-key", "CHAT", true, new BigDecimal("37.5"), new BigDecimal("127.0"), "아파요", List.of(),
             "MATCHING", requested, requested.plusSeconds(60), null, null)));
         mvc.perform(get("/api/consultations/{id}", request).header("Authorization", "Bearer owner"))
@@ -54,7 +54,7 @@ class ConsultationDetailWebTest {
             .andExpect(jsonPath("$.data.expiresAt").value(requested.plusSeconds(60).toString()))
             .andExpect(jsonPath("$.data.caregiverId").doesNotExist())
             .andExpect(jsonPath("$.data.idempotencyKey").doesNotExist());
-        verify(store).find(owner, request);
+        verify(store).findForDetail(owner, request);
     }
 
     @Test void unauthenticatedRequestCannotReadAnything() throws Exception {
@@ -73,8 +73,8 @@ class ConsultationDetailWebTest {
     @Test void otherOwnersRequestAndMissingRequestAreIndistinguishable() throws Exception {
         UUID missing = UUID.fromString("66666666-6666-4666-8666-666666666666");
         when(verifier.authenticate("Bearer other")).thenReturn(other);
-        when(store.find(other, request)).thenReturn(Optional.empty());
-        when(store.find(other, missing)).thenReturn(Optional.empty());
+        when(store.findForDetail(other, request)).thenReturn(Optional.empty());
+        when(store.findForDetail(other, missing)).thenReturn(Optional.empty());
         var inaccessible = mvc.perform(get("/api/consultations/{id}", request).header("Authorization", "Bearer other"))
             .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
         var absent = mvc.perform(get("/api/consultations/{id}", missing).header("Authorization", "Bearer other"))

@@ -16,6 +16,7 @@ import lombok.ToString;
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 @Builder(access = AccessLevel.PRIVATE)
 public class MatchingRequestInput {
+
     private final UUID caregiverId;
     private final UUID petId;
     private final UUID medicalSubjectId;
@@ -26,8 +27,37 @@ public class MatchingRequestInput {
     private final BigDecimal longitude;
     private final String symptom;
     private final List<UUID> mediaIds;
+    private final String petName;
 
     public static MatchingRequestInput of(UUID caregiverId, UUID petId, UUID medicalSubjectId, String idempotencyKey, String channel, boolean emergency, BigDecimal latitude, BigDecimal longitude, String symptom, List<UUID> mediaIds) {
-        return new MatchingRequestInput(caregiverId, petId, medicalSubjectId, idempotencyKey, channel, emergency, latitude, longitude, symptom, mediaIds);
+        return of(
+            caregiverId,
+            petId,
+            medicalSubjectId,
+            idempotencyKey,
+            channel,
+            emergency,
+            latitude,
+            longitude,
+            symptom,
+            mediaIds,
+            null
+        );
+    }
+
+    public static MatchingRequestInput of(UUID caregiverId, UUID petId, UUID medicalSubjectId, String idempotencyKey, String channel, boolean emergency, BigDecimal latitude, BigDecimal longitude, String symptom, List<UUID> mediaIds, String petName) {
+        return new MatchingRequestInput(
+            caregiverId,
+            petId,
+            medicalSubjectId,
+            idempotencyKey,
+            channel,
+            emergency,
+            latitude,
+            longitude,
+            symptom,
+            mediaIds,
+            petName
+        );
     }
 }

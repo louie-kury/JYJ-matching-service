@@ -28,7 +28,7 @@ public class GetMatchingRequestDetailService implements GetMatchingRequestDetail
         } catch (IllegalArgumentException exception) {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
-        return matchingRequests.find(caregiverId, id)
+        return matchingRequests.findForDetail(caregiverId, id)
             .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND, "상담 요청을 찾을 수 없습니다."));
     }
 }
