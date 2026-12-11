@@ -144,4 +144,21 @@ class ConsultationDetailIntegrationTest {
         org.junit.jupiter.api.Assertions.assertNull(jdbc.queryForObject("SELECT pet_name_snapshot FROM consultation_request WHERE uuid = ?", String.class, request.getId().toString()));
     }
 
+
+    @Test void anotherCaregiverCannotReadPersistedRequestAndSeesSame404AsMissingRequest() throws Exception {
+        MatchingRequest request = create();
+        UUID otherCaregiver = UUID.randomUUID();
+        String otherAuth = "Bearer other";
+        when(verifier.authenticate(otherAuth)).thenReturn(otherCaregiver);
+
+        mvc.perform(get("/api/consultations/{id}", request.getId()).header("Authorization", auth))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.requestId").value(request.getId().toString()));
+        String forbiddenBody = mvc.perform(get("/api/consultations/{id}", request.getId()).header("Authorization", otherAuth))
+            .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        String missingBody = mvc.perform(get("/api/consultations/{id}", UUID.randomUUID()).header("Authorization", otherAuth))
+            .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertEquals(missingBody, forbiddenBody);
+    }
+
 }
