@@ -64,12 +64,26 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
     }
 
     @Override
+    public Optional<MatchingRequest> findForDetail(UUID caregiverId, UUID requestId) {
+        return jdbc.query("""
+            SELECT *, CASE WHEN status = 'MATCHING' AND expire_at <= UTC_TIMESTAMP(6)
+                THEN 'EXPIRED' ELSE status END AS effective_status
+            FROM consultation_request WHERE caregiver_uuid = ? AND uuid = ?
+            """, (rs, n) -> map(rs, "effective_status"), caregiverId.toString(), requestId.toString())
+            .stream().findFirst();
+    }
+
+    @Override
     public Optional<MatchingRequest> findForUpdate(UUID caregiverId, UUID requestId) {
         return jdbc.query("SELECT * FROM consultation_request WHERE caregiver_uuid = ? AND uuid = ? FOR UPDATE",
             (rs, n) -> map(rs), caregiverId.toString(), requestId.toString()).stream().findFirst();
     }
 
     private MatchingRequest map(ResultSet rs) throws SQLException {
+        return map(rs, "status");
+    }
+
+    private MatchingRequest map(ResultSet rs, String statusColumn) throws SQLException {
 
         long id = rs.getLong("id");
         List<UUID> media = jdbc.query("SELECT media_uuid FROM request_media WHERE request_id = ? ORDER BY media_uuid",
@@ -79,9 +93,10 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
             UUID.fromString(rs.getString("pet_uuid")), UUID.fromString(rs.getString("medical_subject_uuid")),
             rs.getString("idempotency_key"), rs.getString("channel"), rs.getBoolean("is_emergency"),
             rs.getBigDecimal("origin_lat"), rs.getBigDecimal("origin_lng"), rs.getString("symptom_memo"), media,
-            rs.getString("status"), rs.getTimestamp("requested_at").toLocalDateTime().toInstant(java.time.ZoneOffset.UTC),
+            rs.getString(statusColumn), rs.getTimestamp("requested_at").toLocalDateTime().toInstant(java.time.ZoneOffset.UTC),
             rs.getTimestamp("expire_at").toLocalDateTime().toInstant(java.time.ZoneOffset.UTC),
-            nullableUuid(rs.getString("assigned_vet_uuid")), nullableUuid(rs.getString("assigned_hospital_uuid")));
+            nullableUuid(rs.getString("assigned_vet_uuid")), nullableUuid(rs.getString("assigned_hospital_uuid")),
+            rs.getString("pet_name_snapshot"));
     }
 
     private UUID nullableUuid(String value) {

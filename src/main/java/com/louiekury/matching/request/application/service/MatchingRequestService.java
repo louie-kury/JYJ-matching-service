@@ -50,6 +50,11 @@ public class MatchingRequestService {
         return store.find(Objects.requireNonNull(caregiverId), Objects.requireNonNull(requestId));
     }
 
+    @Transactional(readOnly = true)
+    public Optional<MatchingRequest> findForDetail(UUID caregiverId, UUID requestId) {
+        return store.findForDetail(Objects.requireNonNull(caregiverId), Objects.requireNonNull(requestId));
+    }
+
     @Transactional
     public boolean cancel(UUID caregiverId, UUID requestId) {
         return store.cancel(Objects.requireNonNull(caregiverId), Objects.requireNonNull(requestId));

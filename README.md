@@ -79,6 +79,13 @@ MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. �
 - 이미지 첨부는 아직 지원하지 않습니다. `mediaIds`는 생략하거나 `null`, 빈 배열로 보낼 수 있습니다.
 - 검증을 통과해 저장되면 응답의 `requestId`는 매칭 요청의 UUID입니다. 실제 상담의 ID가 아니며, 상담 서비스와의 ID 연결은 아직 구현되지 않았습니다.
 
+## 매칭 요청 상세 조회
+
+- `GET /api/consultations/{requestId}`는 상담 신청 응답의 매칭 요청 UUID로 본인 요청을 조회합니다. Gateway 내부 인증과 Bearer 토큰이 필요합니다.
+- 응답은 저장된 요청 ID, 반려동물·진료 과목 ID, 채널, 긴급 여부, 위치, 증상, 상태, 요청·만료 시각과 배정된 수의사·병원 ID를 포함합니다. 수의사·병원이 배정되지 않으면 ID는 `null`입니다.
+- 저장된 상태가 `MATCHING`이고 DB 기준 만료 시각에 도달했다면 응답에 `EXPIRED`를 표시하며 조회 시 DB 상태를 변경하지 않습니다. 실제 상담 상세, 수의사·병원 이름, 상담일지와 첨부는 제공하지 않습니다.
+- 반려동물 이름은 신청 시 저장한 `pet_name_snapshot`을 `petName`으로 반환합니다. 기존 이름이 없는 요청은 `petName: null`, `petNameAvailability: UNAVAILABLE`이며 이름이 있으면 `AVAILABLE`입니다. 조회로 기존 데이터를 바꾸지 않습니다.
+- 잘못된 UUID는 400, 인증 실패는 401, 다른 보호자의 요청과 존재하지 않는 요청은 동일한 404로 처리합니다. 실제 Gateway·DB 연동 검증은 별도 확인이 필요합니다.
 ## 매칭 취소 API
 
 `POST /api/consultations/{requestId}/cancellation`은 매칭 요청 UUID를 사용하며 요청 본문을 보내지 않습니다. Gateway 경로는 `/matching-service/api/consultations/{requestId}/cancellation`입니다. 신청 응답의 `requestId`는 상담 UUID가 아닙니다. 신청과 동일하게 Bearer 토큰과 Gateway 내부 인증 정보가 필요하며 요청한 보호자만 취소할 수 있습니다.
