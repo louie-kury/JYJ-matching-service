@@ -85,6 +85,13 @@ MATCHING_SCHEDULER_ISOLATED_DB=true ./gradlew test --tests '*MatchingOfferSchedu
 - 이미지 첨부는 아직 지원하지 않습니다. `mediaIds`는 생략하거나 `null`, 빈 배열로 보낼 수 있습니다.
 - 검증을 통과해 저장되면 응답의 `requestId`는 매칭 요청의 UUID입니다. 실제 상담의 ID가 아니며, 상담 서비스와의 ID 연결은 아직 구현되지 않았습니다.
 
+## 매칭 요청 상세 조회
+
+- `GET /api/consultations/{requestId}`는 상담 신청 응답의 매칭 요청 UUID로 본인 요청을 조회합니다. Gateway 내부 인증과 Bearer 토큰이 필요합니다.
+- 응답은 저장된 요청 ID, 반려동물·진료 과목 ID, 채널, 긴급 여부, 위치, 증상, 상태, 요청·만료 시각과 배정된 수의사·병원 ID를 포함합니다. 수의사·병원이 배정되지 않으면 ID는 `null`입니다.
+- 저장된 상태가 `MATCHING`이고 DB 기준 만료 시각에 도달했다면 응답에 `EXPIRED`를 표시하며 조회 시 DB 상태를 변경하지 않습니다. 실제 상담 상세, 수의사·병원 이름, 상담일지와 첨부는 제공하지 않습니다.
+- 반려동물 이름은 신청 시 저장한 `pet_name_snapshot`을 `petName`으로 반환합니다. 기존 이름이 없는 요청은 `petName: null`, `petNameAvailability: UNAVAILABLE`이며 이름이 있으면 `AVAILABLE`입니다. 조회로 기존 데이터를 바꾸지 않습니다.
+- 잘못된 UUID는 400, 인증 실패는 401, 다른 보호자의 요청과 존재하지 않는 요청은 동일한 404로 처리합니다. 실제 Gateway·DB 연동 검증은 별도 확인이 필요합니다.
 ## 매칭 취소 API
 
 `POST /api/consultations/{requestId}/cancellation`은 매칭 요청 UUID를 사용하며 요청 본문을 보내지 않습니다. Gateway 경로는 `/matching-service/api/consultations/{requestId}/cancellation`입니다. 신청 응답의 `requestId`는 상담 UUID가 아닙니다. 신청과 동일하게 Bearer 토큰과 Gateway 내부 인증 정보가 필요하며 요청한 보호자만 취소할 수 있습니다.
@@ -145,3 +152,11 @@ CREATE TABLE active_vet_assignment (
 Gateway 인증 계정 UUID를 `svc_clinic.veterinarian.account_uuid`와 대조합니다. `GET /api/veterinarians/me/matching-offers`는 유효한 본인 제안 목록을 반환하며, `POST /api/veterinarians/me/matching-offers/{offerId}/acceptance`는 본인 제안을 수락합니다. `is_available = 1`, 종료되지 않은 근무·병원 소속과 요청 채널 허용을 확인합니다. `veterinarian.status` 값의 의미와 실제 계정 매핑은 아직 확인되지 않았습니다. 예약 테이블의 수의사 UUID 유일 키로 이 서비스에서 동시 중복 배정을 방지하며 수락·배정·다른 제안 상태 변경은 같은 트랜잭션에서 수행합니다. 실제 Gateway 경로와 수의사 로그인을 검증하지 않았습니다.
 
 `active_vet_assignment`는 상담 종료 연동이 없으므로 자동 삭제하지 않습니다. 종료 시 해제 담당·인증·멱등성 계약을 마련하기 전까지 수락한 수의사는 다시 배정되지 않습니다. 다른 서비스가 이 테이블을 거치지 않고 별도 상담을 만들면 중복을 막을 수 없습니다. 격리 MySQL 8.4의 테스트 스키마에서 반경·시간 경계, 순차 제안, 수락 간 및 수락·취소 경합을 검증했습니다. 배포 DB 스키마·외부 서비스 연동, 부하 및 장애 복구는 검증되지 않았습니다.
+
+## 내 매칭 요청 목록 API
+
+`GET /api/consultations`는 인증된 보호자의 매칭 요청만 반환합니다. `petId`, `status`, `page`(0부터, 기본 0), `size`(1~100, 기본 20)를 선택할 수 있습니다. 조회 결과는 요청 시각과 UUID의 내림차순입니다. 만료 시각이 지난 대기 요청은 조회 응답과 필터에서 `EXPIRED`로 취급하며 DB 상태는 변경하지 않습니다.
+
+응답의 `scope`는 `MATCHING_REQUESTS_ONLY`입니다. 신규 신청 시 Pet 서비스가 확인한 이름을 저장해 목록에 표시하며, 기존 이름이 없는 요청은 `petNameAvailability: UNAVAILABLE`로 표시합니다. 상담 이력·상담 ID와 수의사 이름은 제공하지 않습니다. 상담 및 이름 제공 계약과 삭제·보존 정책이 아직 확정되지 않아 전체 상담 목록이 아닙니다. offset 페이지 조회 사이에 새 요청이 생기면 항목이 중복되거나 누락될 수 있습니다. 실제 Gateway·DB 연동 검증 여부는 별도 확인해야 합니다.
+
+신규 신청의 반려동물 이름 저장과 목록 조회에 앞서 매칭 DB에 `ALTER TABLE consultation_request ADD COLUMN pet_name_snapshot VARCHAR(50) NULL;`을 운영 절차에 따라 적용해야 합니다. 이 서비스는 스키마를 자동 이관하지 않습니다. 기존 행은 NULL로 유지되며 멱등 재시도도 기존 스냅샷을 덮어쓰지 않습니다. Pet의 응답 본문·식별자·이름이 유효하지 않거나 응답이 지연되면 신청을 저장하지 않고 503을 반환합니다. 이름 보관 기간과 삭제 전파 정책은 별도 확정이 필요합니다.
