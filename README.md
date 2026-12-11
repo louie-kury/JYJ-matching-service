@@ -60,10 +60,16 @@ CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지
 
 - 요청 UUID는 매칭 서비스가 생성합니다. 보호자별 멱등성 키는 요청과 같은 트랜잭션에서 고유하게 저장합니다. 같은 키와 다른 입력은 충돌입니다. 키는 요청과 함께 보관하며 별도 삭제 정책은 정하지 않았습니다.
 - 위치 좌표는 소수점 이하 최대 6자리, 증상 메모는 최대 200자입니다. 요청 만료는 DB 시각 기준 60초, 최초 탐색 반경은 500m입니다. 지역은 비워 둘 수 있습니다.
-- 매칭 전 담당 수의사와 병원은 비어 있습니다. 대기 중인 요청만 취소·수락할 수 있고, 기한이 지난 요청은 수락하지 않습니다. 상태 조회와 취소 요청 시 기한이 지난 대기 요청을 만료 처리하며 스케줄러는 포함하지 않습니다.
-- 매칭 탐색과 상담 ID 연결, 이미지 접근 권한은 해당 서비스와의 계약이 필요합니다.
+- 매칭 전 담당 수의사와 병원은 비어 있습니다. 대기 중인 요청만 취소·수락할 수 있고, 기한이 지난 요청은 수락하지 않습니다. 상태 조회와 취소 요청 시 기한이 지난 대기 요청을 만료 처리합니다. 선택적으로 매칭 제안 스케줄러를 활성화할 수 있습니다.
+- 상담 ID 연결과 이미지 접근 권한은 해당 서비스와의 계약이 필요합니다.
 
 MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. 위 접속 환경 변수와 `MATCHING_DB_INTEGRATION=true`를 설정한 후 `./gradlew test --tests '*MatchingRequestIntegrationTest'`를 실행합니다. 테스트 전에 현재 서비스에 맞는 스키마와 진료과목 초기 데이터를 준비해야 합니다. 테스트는 검증 데이터를 생성합니다.
+
+매칭 제안의 시간·거리 및 동시성 테스트는 **빈 전용 MySQL 인스턴스**에서만 실행합니다. `src/test/resources/matching-offer-isolated-mysql.sql`은 `matching_test`와 `svc_clinic`을 사용하는 테스트 전용 스키마이며, 먼저 빈 `matching_test` 데이터베이스를 만든 뒤 해당 SQL을 적용합니다. 스케줄러가 전체 대기 요청과 수의사 테이블을 조회·변경하므로 개발·운영 DB에서는 실행하지 않습니다. `MYSQL_URL`, `MYSQL_USERNAME`, `MYSQL_PASSWORD`를 격리 DB로 지정하고 아래 명령을 실행합니다.
+
+```bash
+MATCHING_SCHEDULER_ISOLATED_DB=true ./gradlew test --tests '*MatchingOfferSchedulerIntegrationTest'
+```
 
 ## 진료 과목 검증
 
@@ -85,10 +91,57 @@ MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. �
 
 대기 중이고 DB 기준 기한이 지나지 않은 요청을 취소하면 `200`과 `{"data":{"requestId":"<UUID>","status":"CANCELLED"}}`를 반환합니다. 이미 취소된 요청의 재시도도 같은 결과를 반환합니다. 매칭 완료 또는 만료된 요청은 `409 STATE_CONFLICT`입니다. 기한에 도달한 대기 요청은 만료로 저장한 뒤 409를 반환합니다. 타인의 요청과 없는 요청은 `404`, 인증 실패는 `401`, 잘못된 UUID나 비어 있지 않은 본문은 `400`입니다.
 
-매칭 완료 후 상담 취소, 실제 후보 탐색·수락 연동과 취소 이벤트 발행은 구현 범위에 포함되지 않습니다. 실제 Gateway와 MySQL 연동 검증은 별도로 필요합니다.
+매칭 완료 후 상담 취소와 취소 이벤트 발행은 구현 범위에 포함되지 않습니다. 실제 Gateway와 MySQL 연동 검증은 별도로 필요합니다.
 
 ## 진료과목 목록
 
 `GET /api/medical-subjects`는 Gateway 내부 인증과 Bearer 토큰이 필요하며 `data` 배열에 `medicalSubjectId`(UUID)와 `name`을 반환합니다. 필요한 초기 데이터는 내과, 외과, 피부과, 안과, 치과, 기타이며 서비스가 자동으로 삽입하지 않습니다. 기존 UUID는 `MedicalSubjectIntegrationTest`에서 확인할 수 있습니다. 과목의 사용 중지 및 관리 기능은 아직 없습니다. 상담 신청 시 동일한 진료 과목 데이터의 UUID 존재 여부를 검증합니다. 실제 Gateway와 DB 연동은 별도 검증이 필요합니다.
 
 기존 배포 DB는 현재 스키마 및 진료과목 UUID와의 호환성을 별도로 확인해야 합니다. 서비스는 기존 DB 구조나 데이터를 자동으로 이관하지 않습니다.
+
+## 수의사 제안·수락 (선행 DB 적용 필요)
+
+기능을 켜기 전에 실제 스키마와 사용자 권한을 확인하고 DB 담당자가 필요한 테이블을 준비해야 합니다. 자동 이관은 하지 않습니다. 아래 SQL은 공통 ERD의 컬럼을 기준으로 한 신규 설치용 예시이며, 기존 테이블이 있으면 차이를 확인한 뒤 적용 방식을 별도로 정해야 합니다. 실제 DB에 적용하거나 호환성을 검증하지 않았습니다. 매칭 DB 계정은 매칭 테이블 읽기·쓰기에 더해 같은 MySQL 인스턴스의 `svc_clinic.veterinarian`, `hospital`, `vet_duty_session`, `vet_hospital_affiliation` 읽기 권한이 필요합니다. 수락 시 `FOR SHARE` 잠금 읽기를 사용하므로 MySQL 8.0.22 이전 버전은 추가 잠금 권한이 필요하며 실제 버전과 권한을 확인해야 합니다. 서로 다른 인스턴스에 있다면 이 구현을 사용할 수 없습니다.
+
+```sql
+CREATE TABLE match_wave (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  uuid CHAR(36) NOT NULL UNIQUE,
+  request_id BIGINT NOT NULL,
+  wave_no INT NOT NULL,
+  radius_m INT NOT NULL,
+  started_at DATETIME(6) NOT NULL,
+  finished_at DATETIME(6) NULL,
+  UNIQUE KEY uk_wave_no (request_id, wave_no),
+  CONSTRAINT fk_wave_request FOREIGN KEY (request_id) REFERENCES consultation_request(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE match_offer (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  uuid CHAR(36) NOT NULL UNIQUE,
+  request_id BIGINT NOT NULL,
+  wave_id BIGINT NOT NULL,
+  vet_uuid CHAR(36) NOT NULL,
+  hospital_uuid CHAR(36) NOT NULL,
+  distance_m INT NOT NULL,
+  score DECIMAL(6,2) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  offered_at DATETIME(6) NOT NULL,
+  respond_by DATETIME(6) NOT NULL,
+  responded_at DATETIME(6) NULL,
+  UNIQUE KEY uk_offer_vet (request_id, vet_uuid),
+  KEY idx_offer_inbox (vet_uuid, status, offered_at),
+  CONSTRAINT fk_offer_request FOREIGN KEY (request_id) REFERENCES consultation_request(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE active_vet_assignment (
+  vet_uuid CHAR(36) NOT NULL PRIMARY KEY,
+  request_uuid CHAR(36) NOT NULL UNIQUE
+) ENGINE=InnoDB;
+```
+
+`MATCHING_OFFER_SCHEDULER_ENABLED=true`로 실행하면 주기적으로 매칭 대기 요청에 대해 병원 좌표 기준 구면 거리를 계산하고 0초 500m, 10초 1km, 20초 1.5km, 30초 5km, 40초 10km 범위의 후보에게 제안을 생성합니다. 한 번 생성된 요청별 수의사 제안은 재생성하지 않습니다. 마감 시각은 기존 요청 생성 로직의 60초를 사용합니다. 요청별 현재 반경 내에서 병원 거리순으로 한 번에 한 수의사에게만 제안하고, 최대 5초 또는 전체 요청 만료 중 빠른 시각에 응답이 없으면 다음 후보에게 제안합니다. 거리가 같으면 수의사 UUID 순으로 정합니다. 스케줄러는 기본적으로 꺼져 있으며 설정·권한 오류가 발생하면 제안을 생성하지 않고 오류를 기록합니다. 주기 실행 방식이므로 단계 적용 시점은 부하나 장애에 따라 지연될 수 있습니다. GitHub 환경의 `MATCHING_OFFER_SCHEDULER_ENABLED` 변수를 `true`로 설정해 배포 컨테이너에 전달할 수 있습니다.
+
+Gateway 인증 계정 UUID를 `svc_clinic.veterinarian.account_uuid`와 대조합니다. `GET /api/veterinarians/me/matching-offers`는 유효한 본인 제안 목록을 반환하며, `POST /api/veterinarians/me/matching-offers/{offerId}/acceptance`는 본인 제안을 수락합니다. `is_available = 1`, 종료되지 않은 근무·병원 소속과 요청 채널 허용을 확인합니다. `veterinarian.status` 값의 의미와 실제 계정 매핑은 아직 확인되지 않았습니다. 예약 테이블의 수의사 UUID 유일 키로 이 서비스에서 동시 중복 배정을 방지하며 수락·배정·다른 제안 상태 변경은 같은 트랜잭션에서 수행합니다. 실제 Gateway 경로와 수의사 로그인을 검증하지 않았습니다.
+
+`active_vet_assignment`는 상담 종료 연동이 없으므로 자동 삭제하지 않습니다. 종료 시 해제 담당·인증·멱등성 계약을 마련하기 전까지 수락한 수의사는 다시 배정되지 않습니다. 다른 서비스가 이 테이블을 거치지 않고 별도 상담을 만들면 중복을 막을 수 없습니다. 격리 MySQL 8.4의 테스트 스키마에서 반경·시간 경계, 순차 제안, 수락 간 및 수락·취소 경합을 검증했습니다. 배포 DB 스키마·외부 서비스 연동, 부하 및 장애 복구는 검증되지 않았습니다.
