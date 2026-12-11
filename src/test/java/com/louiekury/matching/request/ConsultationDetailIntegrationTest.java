@@ -81,4 +81,67 @@ class ConsultationDetailIntegrationTest {
         expectStatus(request.getId(), "MATCHED");
         assertEquals("MATCHED", storedStatus(request.getId()));
     }
+
+    @Test void detailReturnsPersistedRequestFieldsAndAssignment() throws Exception {
+        MatchingRequest request = create();
+        UUID veterinarian = UUID.randomUUID();
+        UUID hospital = UUID.randomUUID();
+        requests.assign(request.getId(), veterinarian, hospital);
+        mvc.perform(get("/api/consultations/{id}", request.getId()).header("Authorization", auth))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.requestId").value(request.getId().toString()))
+            .andExpect(jsonPath("$.data.petId").value(request.getPetId().toString()))
+            .andExpect(jsonPath("$.data.medicalSubjectId").value(request.getMedicalSubjectId().toString()))
+            .andExpect(jsonPath("$.data.channel").value("CHAT"))
+            .andExpect(jsonPath("$.data.emergency").value(false))
+            .andExpect(jsonPath("$.data.latitude").value(37.5))
+            .andExpect(jsonPath("$.data.longitude").value(127.0))
+            .andExpect(jsonPath("$.data.symptom").value("symptom"))
+            .andExpect(jsonPath("$.data.veterinarianId").value(veterinarian.toString()))
+            .andExpect(jsonPath("$.data.hospitalId").value(hospital.toString()));
+    }
+    @Test void detailHandlesUnassignedRequestWithNoSymptom() throws Exception {
+        MatchingRequest request = create();
+        jdbc.update("UPDATE consultation_request SET symptom_memo = NULL WHERE uuid = ?", request.getId().toString());
+        mvc.perform(get("/api/consultations/{id}", request.getId()).header("Authorization", auth))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.symptom").doesNotExist())
+            .andExpect(jsonPath("$.data.veterinarianId").doesNotExist())
+            .andExpect(jsonPath("$.data.hospitalId").doesNotExist());
+    }
+    @Test void listedRequestIdOpensSameRequestDetail() throws Exception {
+        MatchingRequest request = create();
+        mvc.perform(get("/api/consultations").header("Authorization", auth))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.content[0].requestId").value(request.getId().toString()))
+            .andExpect(jsonPath("$.data.content[0].status").value("MATCHING"));
+        mvc.perform(get("/api/consultations/{id}", request.getId()).header("Authorization", auth))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.requestId").value(request.getId().toString()))
+            .andExpect(jsonPath("$.data.status").value("MATCHING"));
+    }
+
+
+    @Test void savedPetNameMatchesListAndRemainsStored() throws Exception {
+        MatchingRequest request = requests.create(MatchingRequestInput.of(owner, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID().toString(),
+            "CHAT", false, new BigDecimal("37.5"), new BigDecimal("127.0"), "symptom", List.of(), "루이"));
+        mvc.perform(get("/api/consultations").header("Authorization", auth))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[0].petName").value("루이"))
+            .andExpect(jsonPath("$.data.content[0].petNameAvailability").value("AVAILABLE"));
+        mvc.perform(get("/api/consultations/{id}", request.getId()).header("Authorization", auth))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.petName").value("루이"))
+            .andExpect(jsonPath("$.data.petNameAvailability").value("AVAILABLE"));
+        assertEquals("루이", jdbc.queryForObject("SELECT pet_name_snapshot FROM consultation_request WHERE uuid = ?", String.class, request.getId().toString()));
+    }
+    @Test void legacyNameUnavailableMatchesListAndRemainsNull() throws Exception {
+        MatchingRequest request = create();
+        mvc.perform(get("/api/consultations").header("Authorization", auth))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.content[0].petName").doesNotExist())
+            .andExpect(jsonPath("$.data.content[0].petNameAvailability").value("UNAVAILABLE"));
+        mvc.perform(get("/api/consultations/{id}", request.getId()).header("Authorization", auth))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.petName").doesNotExist())
+            .andExpect(jsonPath("$.data.petNameAvailability").value("UNAVAILABLE"));
+        org.junit.jupiter.api.Assertions.assertNull(jdbc.queryForObject("SELECT pet_name_snapshot FROM consultation_request WHERE uuid = ?", String.class, request.getId().toString()));
+    }
+
 }

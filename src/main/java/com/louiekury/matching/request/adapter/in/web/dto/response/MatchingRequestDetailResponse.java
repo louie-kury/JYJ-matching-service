@@ -25,12 +25,15 @@ public class MatchingRequestDetailResponse {
     private final Instant expiresAt;
     private final UUID veterinarianId;
     private final UUID hospitalId;
+    private final String petName;
+    private final String petNameAvailability;
 
     public static MatchingRequestDetailResponse from(MatchingRequest request) {
         return new MatchingRequestDetailResponse(
             request.getId(), request.getPetId(), request.getMedicalSubjectId(), request.getChannel(),
             request.isEmergency(), request.getLatitude(), request.getLongitude(), request.getSymptom(),
             request.getStatus(), request.getRequestedAt(), request.getExpiresAt(),
-            request.getVeterinarianId(), request.getHospitalId());
+            request.getVeterinarianId(), request.getHospitalId(), request.getPetName(),
+            request.getPetName() == null ? "UNAVAILABLE" : "AVAILABLE");
     }
 }
