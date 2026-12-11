@@ -105,6 +105,41 @@ class MatchingOfferSchedulerIntegrationTest {
         assertEquals(List.of(secondVet.toString()), offeredVeterinarians());
     }
 
+    @Test void acceptedVeterinarianDoesNotSeeOtherPendingOffers() {
+        candidate(firstVet, firstHospital, "0.001000");
+        UUID secondRequest = requests.create(MatchingRequestInput.of(owner, UUID.randomUUID(), UUID.randomUUID(),
+            UUID.randomUUID().toString(), "CHAT", false, BigDecimal.ZERO, BigDecimal.ZERO, "test", List.of())).getId();
+        scheduler.generate();
+        UUID firstOffer = offerId(requestId);
+        UUID secondOffer = offerId(secondRequest);
+        jdbc.update("UPDATE match_offer SET respond_by = UTC_TIMESTAMP(6) + INTERVAL 30 SECOND WHERE uuid IN (?, ?)", firstOffer.toString(), secondOffer.toString());
+        UUID account = vetAccount(firstVet);
+        assertTrue(offerService.list(account).stream().anyMatch(offer -> offer.getOfferId().equals(secondOffer)));
+
+        offerService.accept(account, firstOffer);
+
+        assertFalse(offerService.list(account).stream().anyMatch(offer -> offer.getOfferId().equals(secondOffer)),
+            "이미 배정된 수의사에게 다른 요청의 수락 불가능한 제안을 표시하지 않습니다");
+    }
+
+    @Test void schedulerOffersNextVeterinarianWithoutWaitingForAssignedVeterinarianDeadline() {
+        candidate(firstVet, firstHospital, "0.001000");
+        UUID secondRequest = requests.create(MatchingRequestInput.of(owner, UUID.randomUUID(), UUID.randomUUID(),
+            UUID.randomUUID().toString(), "CHAT", false, BigDecimal.ZERO, BigDecimal.ZERO, "test", List.of())).getId();
+        scheduler.generate();
+        UUID firstOffer = offerId(requestId);
+        UUID secondOffer = offerId(secondRequest);
+        jdbc.update("UPDATE match_offer SET respond_by = UTC_TIMESTAMP(6) + INTERVAL 30 SECOND WHERE uuid IN (?, ?)", firstOffer.toString(), secondOffer.toString());
+        candidate(secondVet, secondHospital, "0.002000");
+
+        offerService.accept(vetAccount(firstVet), firstOffer);
+        scheduler.generate();
+
+        assertNotEquals("OFFERED", jdbc.queryForObject("SELECT status FROM match_offer WHERE uuid = ?", String.class, secondOffer.toString()));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM match_offer o JOIN consultation_request r ON r.id = o.request_id WHERE r.uuid = ? AND o.vet_uuid = ? AND o.status = 'OFFERED'", Integer.class, secondRequest.toString(), secondVet.toString()),
+            "기존 응답 기한을 기다리지 않고 다음 수의사에게 제안합니다");
+    }
+
     @Test void sameVeterinarianCannotAcceptTwoRequestsConcurrently() throws Exception {
         candidate(firstVet, firstHospital, "0.001000");
         UUID secondRequest = requests.create(MatchingRequestInput.of(owner, UUID.randomUUID(), UUID.randomUUID(),

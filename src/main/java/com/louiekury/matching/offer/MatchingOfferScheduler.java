@@ -56,6 +56,11 @@ public class MatchingOfferScheduler {
         int radius = new int[]{500, 1000, 1500, 5000, 10000}[wave];
         jdbc.update("UPDATE consultation_request SET search_radius_m = ? WHERE id = ?", radius, id);
         jdbc.update("UPDATE match_offer SET status = 'EXPIRED', responded_at = UTC_TIMESTAMP(6) WHERE request_id = ? AND status = 'OFFERED' AND respond_by <= UTC_TIMESTAMP(6)", id);
+        jdbc.update("""
+            UPDATE match_offer SET status = 'SUPERSEDED', responded_at = UTC_TIMESTAMP(6)
+             WHERE request_id = ? AND status = 'OFFERED'
+               AND EXISTS (SELECT 1 FROM active_vet_assignment a WHERE a.vet_uuid = match_offer.vet_uuid)
+            """, id);
         Integer pending = jdbc.queryForObject("SELECT COUNT(*) FROM match_offer WHERE request_id = ? AND status = 'OFFERED' AND respond_by > UTC_TIMESTAMP(6)", Integer.class, id);
         if (pending != null && pending > 0) return;
         jdbc.update("INSERT INTO match_wave (uuid, request_id, wave_no, radius_m, started_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE id = id",

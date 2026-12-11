@@ -151,6 +151,8 @@ CREATE TABLE active_vet_assignment (
 
 Gateway 인증 계정 UUID를 `svc_clinic.veterinarian.account_uuid`와 대조합니다. `GET /api/veterinarians/me/matching-offers`는 유효한 본인 제안 목록을 반환하며, `POST /api/veterinarians/me/matching-offers/{offerId}/acceptance`는 본인 제안을 수락합니다. `is_available = 1`, 종료되지 않은 근무·병원 소속과 요청 채널 허용을 확인합니다. `veterinarian.status` 값의 의미와 실제 계정 매핑은 아직 확인되지 않았습니다. 예약 테이블의 수의사 UUID 유일 키로 이 서비스에서 동시 중복 배정을 방지하며 수락·배정·다른 제안 상태 변경은 같은 트랜잭션에서 수행합니다. 실제 Gateway 경로와 수의사 로그인을 검증하지 않았습니다.
 
+수의사가 다른 요청에 이미 배정되면 해당 수의사의 남은 제안은 목록에서 제외합니다. 스케줄러는 다음 실행 때 해당 제안을 `SUPERSEDED`로 처리하고 기존 응답 기한이 남았어도 다음 후보를 탐색합니다.
+
 `active_vet_assignment`는 상담 종료 연동이 없으므로 자동 삭제하지 않습니다. 종료 시 해제 담당·인증·멱등성 계약을 마련하기 전까지 수락한 수의사는 다시 배정되지 않습니다. 다른 서비스가 이 테이블을 거치지 않고 별도 상담을 만들면 중복을 막을 수 없습니다. 격리 MySQL 8.4의 테스트 스키마에서 반경·시간 경계, 순차 제안, 수락 간 및 수락·취소 경합을 검증했습니다. 배포 DB 스키마·외부 서비스 연동, 부하 및 장애 복구는 검증되지 않았습니다.
 
 ## 내 매칭 요청 목록 API

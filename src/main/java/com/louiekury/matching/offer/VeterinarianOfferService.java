@@ -31,6 +31,7 @@ public class VeterinarianOfferService {
               FROM match_offer o JOIN consultation_request r ON r.id = o.request_id
              WHERE o.vet_uuid = ? AND o.status = 'OFFERED' AND o.respond_by > UTC_TIMESTAMP(6)
                AND r.status = 'MATCHING' AND r.expire_at > UTC_TIMESTAMP(6)
+               AND NOT EXISTS (SELECT 1 FROM active_vet_assignment a WHERE a.vet_uuid = o.vet_uuid)
              ORDER BY o.offered_at, o.distance_m, o.id
             """, (rs, n) -> new OfferResponse(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2)),
                 UUID.fromString(rs.getString(3)), rs.getInt(4), rs.getString(5)), vet);
