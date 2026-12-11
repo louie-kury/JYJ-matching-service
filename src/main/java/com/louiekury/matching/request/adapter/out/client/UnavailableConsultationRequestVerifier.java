@@ -1,6 +1,9 @@
 package com.louiekury.matching.request.adapter.out.client;
 
 import com.louiekury.matching.request.application.port.out.ConsultationRequestVerifier;
+import com.louiekury.matching.request.application.port.out.dto.VerifiedPet;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import com.louiekury.matching.shared.exception.BusinessException;
 import com.louiekury.matching.shared.exception.ErrorCode;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -47,7 +50,7 @@ public class UnavailableConsultationRequestVerifier implements ConsultationReque
     }
 
     @Override
-    public UUID verify(String authorization, UUID petId, UUID medicalSubjectId) {
+    public VerifiedPet verify(String authorization, UUID petId, UUID medicalSubjectId) {
 
         if (gatewayBaseUrl.isBlank()) {
             throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
@@ -55,9 +58,7 @@ public class UnavailableConsultationRequestVerifier implements ConsultationReque
 
         UUID caregiverId = authenticate(authorization);
 
-        verifyPet(authorization, petId);
-
-        return caregiverId;
+        return new VerifiedPet(caregiverId, verifyPet(authorization, petId));
     }
 
     @Override
@@ -127,7 +128,7 @@ public class UnavailableConsultationRequestVerifier implements ConsultationReque
         }
     }
 
-    private void verifyPet(String authorization, UUID petId) {
+    private String verifyPet(String authorization, UUID petId) {
         try {
             URI base = URI.create(gatewayBaseUrl);
             if (base.getHost() == null || !("https".equals(base.getScheme())
@@ -140,14 +141,29 @@ public class UnavailableConsultationRequestVerifier implements ConsultationReque
             URI target = base.resolve("/pet-service/api/pets/" + petId);
             HttpRequest outbound = HttpRequest.newBuilder(target).timeout(Duration.ofSeconds(3))
                 .header("Authorization", authorization).GET().build();
-            var response = client.send(outbound, HttpResponse.BodyHandlers.ofInputStream());
-            int status;
-            try (var body = response.body()) {
-                status = response.statusCode();
+            var pending = client.sendAsync(outbound, info -> new LimitedBodySubscriber(info.statusCode() != 200));
+            HttpResponse<byte[]> response;
+            try {
+                response = pending.get(3, TimeUnit.SECONDS);
+            } catch (TimeoutException exception) {
+                pending.cancel(true);
+                throw exception;
+            } catch (InterruptedException exception) {
+                pending.cancel(true);
+                throw exception;
             }
+            int status = response.statusCode();
             if (status == 404) throw new BusinessException(ErrorCode.NOT_FOUND);
             if (status == 401) throw new BusinessException(ErrorCode.AUTHENTICATION_REQUIRED);
             if (status != 200) throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
+            var data = JSON.readTree(response.body()).path("data");
+            var responsePetId = data.path("petId");
+            var responseName = data.path("name");
+            if (!responsePetId.isString() || !petId.toString().equals(responsePetId.asString())
+                || !responseName.isString()) throw new IllegalArgumentException();
+            String name = responseName.asString();
+            if (name.isBlank() || name.codePointCount(0, name.length()) > 50) throw new IllegalArgumentException();
+            return name;
         } catch (BusinessException exception) {
             throw exception;
         } catch (InterruptedException exception) {

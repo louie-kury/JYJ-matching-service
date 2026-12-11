@@ -47,7 +47,7 @@ class ConsultationWebTest {
     }
 
     @Test void unknownSubjectIsRejectedWithoutSaving() throws Exception {
-        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(OWNER);
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
         when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(SUBJECT.toString()))).thenReturn(0);
         mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
             .contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -56,7 +56,7 @@ class ConsultationWebTest {
     }
 
     @Test void subjectDatabaseFailureDoesNotSaveOrAppearAsInvalidSubject() throws Exception {
-        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(OWNER);
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
         when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(SUBJECT.toString()))).thenThrow(new DataAccessResourceFailureException("test database unavailable"));
         mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
             .contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -65,7 +65,7 @@ class ConsultationWebTest {
     }
 
     @Test void validVerifiedRequestReturnsRequestId() throws Exception {
-        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(OWNER);
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
         var now = Instant.parse("2026-12-07T00:00:00Z");
         when(store.createOrGet(any())).thenAnswer(inv -> {
             var input = (com.louiekury.matching.request.application.port.in.dto.MatchingRequestInput) inv.getArgument(0);
@@ -85,7 +85,7 @@ class ConsultationWebTest {
     }
 
     @Test void emergencyTrueAndNestedLocationReachStore() throws Exception {
-        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(OWNER);
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
         var now = Instant.parse("2026-12-07T00:00:00Z");
         when(store.createOrGet(any())).thenAnswer(inv -> {
             var input = (com.louiekury.matching.request.application.port.in.dto.MatchingRequestInput) inv.getArgument(0);
@@ -146,7 +146,7 @@ class ConsultationWebTest {
         acceptsMediaInput(BODY.replace("\"channel\":\"CHAT\"", "\"mediaIds\":[],\"channel\":\"CHAT\""));
     }
     private void acceptsMediaInput(String body) throws Exception {
-        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(OWNER);
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
         var now = Instant.parse("2026-12-07T00:00:00Z");
         when(store.createOrGet(any())).thenReturn(MatchingRequest.of(REQUEST, OWNER, PET, SUBJECT, "key", "CHAT", false,
             new BigDecimal("37.5"), new BigDecimal("127.0"), "상담 요청", List.of(), "MATCHING", now, now.plusSeconds(60), null, null));
@@ -162,7 +162,7 @@ class ConsultationWebTest {
         rejected(BODY.replace("\"channel\":\"CHAT\"", "\"mediaIds\":[\"55555555-5555-4555-8555-555555555555\"],\"channel\":\"CHAT\""));
     }
     @Test void sameKeyWithDifferentInputReturnsConflict() throws Exception {
-        when(verifier.verify(anyString(), eq(PET), eq(SUBJECT))).thenReturn(OWNER);
+        when(verifier.verify(anyString(), eq(PET), eq(SUBJECT))).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
         when(store.createOrGet(any())).thenThrow(new IdempotencyConflictException());
         mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
                 .contentType(MediaType.APPLICATION_JSON).content(BODY)).andExpect(status().isConflict());

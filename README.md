@@ -92,3 +92,11 @@ MySQL 통합 테스트는 별도로 준비한 테스트 DB를 사용합니다. �
 `GET /api/medical-subjects`는 Gateway 내부 인증과 Bearer 토큰이 필요하며 `data` 배열에 `medicalSubjectId`(UUID)와 `name`을 반환합니다. 필요한 초기 데이터는 내과, 외과, 피부과, 안과, 치과, 기타이며 서비스가 자동으로 삽입하지 않습니다. 기존 UUID는 `MedicalSubjectIntegrationTest`에서 확인할 수 있습니다. 과목의 사용 중지 및 관리 기능은 아직 없습니다. 상담 신청 시 동일한 진료 과목 데이터의 UUID 존재 여부를 검증합니다. 실제 Gateway와 DB 연동은 별도 검증이 필요합니다.
 
 기존 배포 DB는 현재 스키마 및 진료과목 UUID와의 호환성을 별도로 확인해야 합니다. 서비스는 기존 DB 구조나 데이터를 자동으로 이관하지 않습니다.
+
+## 내 매칭 요청 목록 API
+
+`GET /api/consultations`는 인증된 보호자의 매칭 요청만 반환합니다. `petId`, `status`, `page`(0부터, 기본 0), `size`(1~100, 기본 20)를 선택할 수 있습니다. 조회 결과는 요청 시각과 UUID의 내림차순입니다. 만료 시각이 지난 대기 요청은 조회 응답과 필터에서 `EXPIRED`로 취급하며 DB 상태는 변경하지 않습니다.
+
+응답의 `scope`는 `MATCHING_REQUESTS_ONLY`입니다. 신규 신청 시 Pet 서비스가 확인한 이름을 저장해 목록에 표시하며, 기존 이름이 없는 요청은 `petNameAvailability: UNAVAILABLE`로 표시합니다. 상담 이력·상담 ID와 수의사 이름은 제공하지 않습니다. 상담 및 이름 제공 계약과 삭제·보존 정책이 아직 확정되지 않아 전체 상담 목록이 아닙니다. offset 페이지 조회 사이에 새 요청이 생기면 항목이 중복되거나 누락될 수 있습니다. 실제 Gateway·DB 연동 검증 여부는 별도 확인해야 합니다.
+
+신규 신청의 반려동물 이름 저장과 목록 조회에 앞서 매칭 DB에 `ALTER TABLE consultation_request ADD COLUMN pet_name_snapshot VARCHAR(50) NULL;`을 운영 절차에 따라 적용해야 합니다. 이 서비스는 스키마를 자동 이관하지 않습니다. 기존 행은 NULL로 유지되며 멱등 재시도도 기존 스냅샷을 덮어쓰지 않습니다. Pet의 응답 본문·식별자·이름이 유효하지 않거나 응답이 지연되면 신청을 저장하지 않고 503을 반환합니다. 이름 보관 기간과 삭제 전파 정책은 별도 확정이 필요합니다.
