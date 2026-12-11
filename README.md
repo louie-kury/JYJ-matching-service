@@ -162,3 +162,9 @@ Gateway 인증 계정 UUID를 `svc_clinic.veterinarian.account_uuid`와 대조�
 응답의 `scope`는 `MATCHING_REQUESTS_ONLY`입니다. 신규 신청 시 Pet 서비스가 확인한 이름을 저장해 목록에 표시하며, 기존 이름이 없는 요청은 `petNameAvailability: UNAVAILABLE`로 표시합니다. 상담 이력·상담 ID와 수의사 이름은 제공하지 않습니다. 상담 및 이름 제공 계약과 삭제·보존 정책이 아직 확정되지 않아 전체 상담 목록이 아닙니다. offset 페이지 조회 사이에 새 요청이 생기면 항목이 중복되거나 누락될 수 있습니다. 실제 Gateway·DB 연동 검증 여부는 별도 확인해야 합니다.
 
 신규 신청의 반려동물 이름 저장과 목록 조회에 앞서 매칭 DB에 `ALTER TABLE consultation_request ADD COLUMN pet_name_snapshot VARCHAR(50) NULL;`을 운영 절차에 따라 적용해야 합니다. 이 서비스는 스키마를 자동 이관하지 않습니다. 기존 행은 NULL로 유지되며 멱등 재시도도 기존 스냅샷을 덮어쓰지 않습니다. Pet의 응답 본문·식별자·이름이 유효하지 않거나 응답이 지연되면 신청을 저장하지 않고 503을 반환합니다. 이름 보관 기간과 삭제 전파 정책은 별도 확정이 필요합니다.
+
+## 매칭된 수의사 정보 조회
+
+`GET /api/consultations/{requestId}/veterinarian`은 인증된 보호자의 매칭 요청 UUID를 사용합니다. Gateway 경로는 `/matching-service/api/consultations/{requestId}/veterinarian`이며 Bearer 토큰과 Gateway 내부 인증이 필요합니다. `MATCHED` 요청에 저장된 수의사와 병원 UUID로 같은 MySQL 인스턴스의 `svc_clinic.veterinarian`과 `svc_clinic.hospital`에서 현재 이름을 조회합니다. 배정 당시 병원 UUID를 사용하며 이름의 과거 스냅샷은 저장하지 않습니다. 매칭 DB 계정에는 두 테이블에 대한 읽기 권한이 필요합니다.
+
+성공 시 `data`에 `veterinarianId`, `name`, `hospital`의 `hospitalId`와 `name`을 반환합니다. 잘못된 UUID는 400, 인증 실패는 401, 다른 보호자의 요청과 없는 요청은 404, 매칭이 확정되지 않은 요청은 409입니다. 배정 ID 누락은 500이며 수의사·병원 정보가 없거나 clinic DB 조회가 실패하면 503입니다. 실제 clinic DB 스키마·접근 권한과 Gateway 연동은 별도 확인해야 합니다. 상담 생성·연결 기능이 없어 실제 상담 상대와의 일치도 아직 검증되지 않았습니다.
