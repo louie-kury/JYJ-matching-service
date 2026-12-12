@@ -168,3 +168,14 @@ Gateway 인증 계정 UUID를 `svc_clinic.veterinarian.account_uuid`와 대조�
 `GET /api/consultations/{requestId}/veterinarian`은 인증된 보호자의 매칭 요청 UUID를 사용합니다. Gateway 경로는 `/matching-service/api/consultations/{requestId}/veterinarian`이며 Bearer 토큰과 Gateway 내부 인증이 필요합니다. `MATCHED` 요청에 저장된 수의사와 병원 UUID로 같은 MySQL 인스턴스의 `svc_clinic.veterinarian`과 `svc_clinic.hospital`에서 현재 이름을 조회합니다. 배정 당시 병원 UUID를 사용하며 이름의 과거 스냅샷은 저장하지 않습니다. 매칭 DB 계정에는 두 테이블에 대한 읽기 권한이 필요합니다.
 
 성공 시 `data`에 `veterinarianId`, `name`, `hospital`의 `hospitalId`와 `name`을 반환합니다. 잘못된 UUID는 400, 인증 실패는 401, 다른 보호자의 요청과 없는 요청은 404, 매칭이 확정되지 않은 요청은 409입니다. 배정 ID 누락은 500이며 수의사·병원 정보가 없거나 clinic DB 조회가 실패하면 503입니다. 실제 clinic DB 스키마·접근 권한과 Gateway 연동은 별도 확인해야 합니다. 상담 생성·연결 기능이 없어 실제 상담 상대와의 일치도 아직 검증되지 않았습니다.
+
+
+## 매칭 상태 실시간 구독
+
+`GET /api/consultations/{requestId}/stream`은 신청의 매칭 요청 UUID로 본인 상태를 구독합니다. Gateway 경로는 `/matching-service/api/consultations/{requestId}/stream`입니다. `Authorization: Bearer <토큰>`과 Gateway 내부 인증이 필요합니다. Bearer 헤더를 보낼 수 있는 스트림 클라이언트를 사용하고 토큰을 URL에 넣지 않습니다. 잘못된 UUID는 400, 인증 실패는 401, 다른 보호자의 요청과 없는 요청은 같은 404, 연결 한도 초과는 503입니다. 스트림 연결 전에 발생한 오류는 `application/json` 공통 오류 응답으로 반환하며 예상하지 못한 서버 오류는 500입니다.
+
+응답은 JSON 래퍼가 없는 `text/event-stream`이며, `status` 이벤트의 `data`에 `requestId`, `status`, `requestedAt`, `expiresAt`, `elapsedSeconds`, `veterinarianId`, `hospitalId`를 보냅니다. 연결 직후 현재 상태를 전송하고, 대기 중에는 DB의 현재 상태를 약 1초 간격으로 조회해 바뀌면 전송합니다. `MATCHED`, `CANCELLED`, `EXPIRED`를 전송한 뒤 연결을 종료합니다. 만료 시각이 지난 `MATCHING`은 DB 상태를 변경하지 않고 `EXPIRED`로 표시합니다. 구독 하나당 조회마다 단일 SELECT를 실행하며, 조회 주기와 DB 부하에 따라 전달이 지연될 수 있습니다.
+
+연결은 인스턴스당 최대 32개이며 최대 60초 또는 Bearer·내부 토큰 만료 중 빠른 시각까지 유지합니다. 상태 변화가 없으면 약 15초마다 heartbeat 주석을 보냅니다. 연결이 끊기거나 만료되면 인증을 갱신하고 상태 조회 API로 최신 상태를 확인한 뒤 다시 연결합니다. 이벤트 이력 및 `Last-Event-ID` 재생은 지원하지 않으므로 끊긴 동안의 모든 변경이 전달된다고 보장하지 않습니다. DB나 연결 오류도 스트림 종료로 나타날 수 있습니다.
+
+이 API는 매칭 요청 상태만 제공하며 상담 연결·진행·종료는 포함하지 않습니다. 실제 Gateway의 스트리밍·시간 제한, 실제 DB와 배포 환경의 연결 수·부하·다중 인스턴스 동작은 별도 검증이 필요합니다.
