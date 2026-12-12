@@ -10,6 +10,7 @@ public interface MatchingRequestStore {
     MatchingRequest createOrGet(MatchingRequestInput input);
     Optional<MatchingRequest> find(UUID caregiverId, UUID requestId);
     Optional<MatchingRequest> findForDetail(UUID caregiverId, UUID requestId);
+    Optional<MatchingRequest> findForStream(UUID caregiverId, UUID requestId);
     Optional<MatchingRequest> findForUpdate(UUID caregiverId, UUID requestId);
     boolean cancel(UUID caregiverId, UUID requestId);
     boolean expire(UUID requestId);

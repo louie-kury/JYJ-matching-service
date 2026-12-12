@@ -18,6 +18,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 @RequiredArgsConstructor
 public class JdbcMatchingRequestStore implements MatchingRequestStore {
+
     private final JdbcTemplate jdbc;
 
     @Override
@@ -74,6 +75,16 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
     }
 
     @Override
+    public Optional<MatchingRequest> findForStream(UUID caregiverId, UUID requestId) {
+        return jdbc.query("""
+            SELECT *, CASE WHEN status = 'MATCHING' AND expire_at <= UTC_TIMESTAMP(6)
+                THEN 'EXPIRED' ELSE status END AS effective_status
+            FROM consultation_request WHERE caregiver_uuid = ? AND uuid = ?
+            """, (rs, n) -> map(rs, "effective_status", List.of()), caregiverId.toString(), requestId.toString())
+            .stream().findFirst();
+    }
+
+    @Override
     public Optional<MatchingRequest> findForUpdate(UUID caregiverId, UUID requestId) {
         return jdbc.query("SELECT * FROM consultation_request WHERE caregiver_uuid = ? AND uuid = ? FOR UPDATE",
             (rs, n) -> map(rs), caregiverId.toString(), requestId.toString()).stream().findFirst();
@@ -89,6 +100,10 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
         List<UUID> media = jdbc.query("SELECT media_uuid FROM request_media WHERE request_id = ? ORDER BY media_uuid",
             (row, n) -> UUID.fromString(row.getString(1)), id);
 
+        return map(rs, statusColumn, media);
+    }
+
+    private MatchingRequest map(ResultSet rs, String statusColumn, List<UUID> media) throws SQLException {
         return MatchingRequest.of(UUID.fromString(rs.getString("uuid")), UUID.fromString(rs.getString("caregiver_uuid")),
             UUID.fromString(rs.getString("pet_uuid")), UUID.fromString(rs.getString("medical_subject_uuid")),
             rs.getString("idempotency_key"), rs.getString("channel"), rs.getBoolean("is_emergency"),
