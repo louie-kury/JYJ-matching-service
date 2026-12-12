@@ -45,6 +45,7 @@ public class MatchingStatusStreamWebAdapter {
         long deadline = Math.min(tokenDeadline, System.currentTimeMillis() + MAX_DURATION_MS);
         long duration = deadline - System.currentTimeMillis();
         if (duration <= 0) throw new BusinessException(ErrorCode.AUTHENTICATION_REQUIRED);
+        MatchingStatusResponse initialStatus = MatchingStatusResponse.from(initial);
         if (!capacity.tryAcquire()) throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
         SseEmitter emitter = new SseEmitter(duration);
         Subscription subscription = new Subscription(emitter, owner, requestId, initial.getStatus(), deadline);
@@ -52,7 +53,7 @@ public class MatchingStatusStreamWebAdapter {
         emitter.onTimeout(subscription::finish);
         emitter.onError(error -> subscription.close());
         try {
-            emitter.send(SseEmitter.event().name("status").data(MatchingStatusResponse.from(initial)));
+            emitter.send(SseEmitter.event().name("status").data(initialStatus));
             if (!"MATCHING".equals(initial.getStatus())) {
                 subscription.finish();
             } else {

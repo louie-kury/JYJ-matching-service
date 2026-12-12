@@ -146,4 +146,32 @@ class MatchingStatusStreamWebTest {
         }
     }
 
+    private MatchingRequest invalidMatched(UUID veterinarian, UUID hospital) {
+        Instant now = Instant.now();
+        return MatchingRequest.of(REQUEST, OWNER, UUID.randomUUID(), UUID.randomUUID(), "key", "CHAT", false,
+            BigDecimal.ONE, BigDecimal.ONE, null, List.of(), "MATCHED", now, now.plusSeconds(60),
+            veterinarian, hospital);
+    }
+
+    @Test void initialMatchedWithoutVeterinarianReturnsJson500() throws Exception {
+        when(verifier.authenticate(auth)).thenReturn(OWNER);
+        when(store.findForStream(OWNER, REQUEST)).thenReturn(Optional.of(invalidMatched(null, HOSPITAL)));
+        mvc.perform(get(PATH).accept("text/event-stream").header("Authorization", auth).header("X-Internal-Token", token))
+            .andExpect(status().isInternalServerError()).andExpect(content().contentTypeCompatibleWith("application/json"));
+    }
+
+    @Test void initialMatchedWithoutHospitalReturnsJson500() throws Exception {
+        when(verifier.authenticate(auth)).thenReturn(OWNER);
+        when(store.findForStream(OWNER, REQUEST)).thenReturn(Optional.of(invalidMatched(VET, null)));
+        mvc.perform(get(PATH).accept("text/event-stream").header("Authorization", auth).header("X-Internal-Token", token))
+            .andExpect(status().isInternalServerError()).andExpect(content().contentTypeCompatibleWith("application/json"));
+    }
+
+    @Test void initialUnknownStatusReturnsJson500() throws Exception {
+        when(verifier.authenticate(auth)).thenReturn(OWNER);
+        when(store.findForStream(OWNER, REQUEST)).thenReturn(Optional.of(request("UNSUPPORTED")));
+        mvc.perform(get(PATH).accept("text/event-stream").header("Authorization", auth).header("X-Internal-Token", token))
+            .andExpect(status().isInternalServerError()).andExpect(content().contentTypeCompatibleWith("application/json"));
+    }
+
 }
