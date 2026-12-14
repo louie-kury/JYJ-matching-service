@@ -43,4 +43,37 @@ class IsolatedMysqlConnectionIntegrationTest {
             assertThrows(IdempotencyConflictException.class, () -> tx.execute(status -> store.createOrGet(guardian, other, "key-0")));
         } finally { pool.shutdown(); pool.awaitTermination(10, TimeUnit.SECONDS); }
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"MATCHING", "CANCELLED", "EXPIRED"})
+    void requestMustBeMatchedBeforeCreatingAConnection(String requestStatus) {
+        var source = new DriverManagerDataSource(System.getenv("I40_ISOLATED_MYSQL_URL"), "root", "isolated-test-only");
+        var jdbc = new JdbcTemplate(source);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(source));
+        var store = new JdbcConnectionStore(jdbc);
+        var request = UUID.randomUUID();
+        var guardian = UUID.randomUUID();
+        jdbc.update("INSERT INTO consultation_request VALUES (?, ?, ?, ?, 'VIDEO', false, ?, ?, ?)",
+            request.toString(), guardian.toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+            requestStatus, UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        var error = assertThrows(BusinessException.class,
+            () -> tx.execute(status -> store.createOrGet(guardian, request, "not-matched")));
+        assertEquals(com.louiekury.matching.shared.exception.ErrorCode.STATE_CONFLICT, error.getErrorCode());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM svc_care.consultation WHERE request_uuid=?", Integer.class, request.toString()));
+    }
+
+    @Test void missingAssignmentCannotCreateAConnection() {
+        var source = new DriverManagerDataSource(System.getenv("I40_ISOLATED_MYSQL_URL"), "root", "isolated-test-only");
+        var jdbc = new JdbcTemplate(source);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(source));
+        var store = new JdbcConnectionStore(jdbc);
+        var request = UUID.randomUUID();
+        var guardian = UUID.randomUUID();
+        jdbc.update("INSERT INTO consultation_request VALUES (?, ?, ?, ?, 'VIDEO', false, 'MATCHED', NULL, NULL)",
+            request.toString(), guardian.toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        var error = assertThrows(BusinessException.class,
+            () -> tx.execute(status -> store.createOrGet(guardian, request, "missing-assignment")));
+        assertEquals(com.louiekury.matching.shared.exception.ErrorCode.STATE_CONFLICT, error.getErrorCode());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM svc_care.consultation WHERE request_uuid=?", Integer.class, request.toString()));
+    }
+
 }
