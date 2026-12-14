@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -18,20 +19,21 @@ public class ChatMessageService {
     private final JdbcTemplate jdbc;
     private final ChatMessageStore messages;
 
+    @Transactional
     public ChatMessage send(String authorization, String requestId, String key, String text) {
         UUID account = verifier.authenticate(authorization);
         if (key == null || key.isBlank() || key.length() > 128 || !key.matches("[\\x21-\\x7E]+")
             || text == null || text.isBlank() || text.length() > 4000) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
-        return messages.send(room(account, requestId), account.toString(), key, text);
+        return messages.send(room(account, requestId, true), account.toString(), key, text);
     }
 
     public List<ChatMessage> recent(String authorization, String requestId, long after) {
         UUID account = verifier.authenticate(authorization);
         if (after < 0) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
-        return messages.recent(room(account, requestId), after);
+        return messages.recent(room(account, requestId, false), after);
     }
 
-    private String room(UUID accountId, String requestId) {
+    private String room(UUID accountId, String requestId, boolean lock) {
         UUID id;
         try {
             id = UUID.fromString(requestId);
@@ -49,10 +51,11 @@ public class ChatMessageService {
             WHERE q.uuid = ? AND q.status = 'MATCHED' AND q.channel = 'CHAT'
               AND c.caregiver_uuid = q.caregiver_uuid AND c.vet_uuid = q.assigned_vet_uuid
               AND c.pet_uuid = q.pet_uuid AND c.hospital_uuid = q.assigned_hospital_uuid
-              AND c.status IN ('READY', 'IN_PROGRESS') AND c.consult_type = 'CHAT' AND r.status = 'READY'
+              AND c.status IN ('READY', 'IN_PROGRESS') AND c.consult_type = 'CHAT'
               AND (q.caregiver_uuid = ? OR EXISTS
                 (SELECT 1 FROM svc_clinic.veterinarian v WHERE v.uuid = q.assigned_vet_uuid AND v.account_uuid = ?))
-            """, (rs, n) -> rs.getString(1), id.toString(), account, account);
+            """ + (lock ? " AND r.status = 'READY' FOR UPDATE" : " AND r.status IN ('READY', 'CLOSED')"),
+                (rs, n) -> rs.getString(1), id.toString(), account, account);
         } catch (DataAccessException exception) {
             throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE, exception);
         }

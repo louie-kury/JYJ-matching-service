@@ -153,7 +153,7 @@ Gateway 인증 계정 UUID를 `svc_clinic.veterinarian.account_uuid`와 대조�
 
 수의사가 다른 요청에 이미 배정되면 해당 수의사의 남은 제안은 목록에서 제외합니다. 스케줄러는 다음 실행 때 해당 제안을 `SUPERSEDED`로 처리하고 기존 응답 기한이 남았어도 다음 후보를 탐색합니다.
 
-`active_vet_assignment`는 상담 종료 연동이 없으므로 자동 삭제하지 않습니다. 종료 시 해제 담당·인증·멱등성 계약을 마련하기 전까지 수락한 수의사는 다시 배정되지 않습니다. 다른 서비스가 이 테이블을 거치지 않고 별도 상담을 만들면 중복을 막을 수 없습니다. 격리 MySQL 8.4의 테스트 스키마에서 반경·시간 경계, 순차 제안, 수락 간 및 수락·취소 경합을 검증했습니다. 배포 DB 스키마·외부 서비스 연동, 부하 및 장애 복구는 검증되지 않았습니다.
+채팅 상담 종료가 성공하면 해당 상담의 수의사와 요청이 모두 일치하는 `active_vet_assignment`를 삭제합니다. 화상 종료는 아직 지원하지 않으며 해당 배정을 유지합니다. 다른 서비스가 이 테이블을 거치지 않고 별도 상담을 만들면 중복을 막을 수 없습니다. 격리 MySQL 8.4의 테스트 스키마에서 반경·시간 경계, 순차 제안, 수락 간 및 수락·취소 경합을 검증했습니다. 배포 DB 스키마·외부 서비스 연동, 부하 및 장애 복구는 검증되지 않았습니다.
 
 ## 내 매칭 요청 목록 API
 
@@ -175,6 +175,8 @@ Gateway 인증 계정 UUID를 `svc_clinic.veterinarian.account_uuid`와 대조�
 
 응답 `data`에는 `consultationId`, `channel`, `status`, `serverUrl`, `participantToken`이 있습니다. `VIDEO`의 상태는 `READY`이며 `CHAT`의 상태는 `PREPARED`이고 서버 주소와 토큰은 `null`입니다. `VIDEO`의 토큰은 해당 방과 참가자로 제한되며 유효기간은 5분입니다. 응답은 `Cache-Control: no-store`이며 토큰을 로그에 기록하거나 타인에게 전달하지 마세요. 재시도 시 상담과 방은 재사용하지만 토큰 값은 달라질 수 있습니다. `READY`와 `PREPARED`는 각각 화상 접속 정보 또는 채팅방 메타데이터가 준비됐다는 뜻이고 실제 두 참가자의 연결이나 상담 진행을 뜻하지 않습니다. 채팅 연결 준비 시 MongoDB 읽기를 확인하지만 쓰기 권한과 트랜잭션 성공을 보장하지는 않습니다.
 
+채팅 연결은 MongoDB 준비 확인 뒤 상담 참여 권한과 방 상태를 다시 확인합니다. 그 전에 방이 종료됐다면 409를 반환합니다. 재확인 직후부터 응답 전달 전까지 종료되는 경합은 남아 있어 응답만으로 방이 계속 열려 있다고 보장하지 않습니다.
+
 LiveKit Cloud 사용을 위해 각 환경에 `LIVEKIT_URL`(사용자 정보·쿼리·프래그먼트가 없는 `wss` 주소), `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`(UTF-8 기준 32바이트 이상)을 설정합니다. GitHub 배포 환경에서는 URL을 Variables에, 키와 시크릿을 Secrets에 등록합니다. 배포 워크플로는 값이 비어 있어도 기존 배포를 중단하지 않지만, 화상 연결 API는 설정이 없거나 유효하지 않으면 503을 반환합니다. 실제 LiveKit 계정이나 비밀값은 저장소에 기록하지 않습니다.
 
 실행 전 매칭 DB와 같은 MySQL 인스턴스의 `svc_care`, `svc_clinic` 스키마 접근 권한을 준비하고 신청 진료과 UUID와 `svc_care.medical_subject.uuid`가 일치하는지 확인해야 합니다. 매칭 DB 계정은 매칭 요청·멱등성 테이블 및 `svc_care.consultation`, `svc_care.video_session`, `svc_care.chat_room`의 조회·쓰기와 `svc_care.medical_subject`, `svc_clinic.veterinarian` 조회 권한이 필요합니다. [수동 DB 준비 SQL](src/main/resources/sql/connection-schema.sql)의 중복 조회 결과가 비어 있는지 확인하고 기존 데이터와 적용·롤백 방안을 검토한 뒤 이 SQL을 적용합니다. 이 SQL은 멱등성 테이블과 상담 요청별·화상 상담별 유일 제약을 추가하며 서비스가 자동으로 적용하지 않습니다. 기존 다중 세션이나 중복 상담이 있다면 임의로 삭제하지 말고 먼저 정리 방안을 결정해야 합니다.
@@ -185,9 +187,17 @@ LiveKit Cloud 사용을 위해 각 환경에 `LIVEKIT_URL`(사용자 정보·쿼
 
 `GET /api/consultations/{requestId}/messages?after=0`은 `sequence` 오름차순으로 최대 100건을 반환합니다. `after` 기본값은 0이며 마지막으로 받은 `sequence`를 다음 `after`로 사용해 계속 조회하거나 폴링합니다. 각 메시지는 `id`, `sequence`, `senderId`, `text`, `createdAt`을 포함합니다. 두 API는 Bearer 및 Gateway 내부 인증이 필요하며 응답에 `Cache-Control: no-store`를 적용합니다.
 
+종료된 채팅방에서도 해당 상담의 보호자와 배정된 수의사는 저장된 메시지를 조회할 수 있습니다. 새 메시지 전송은 준비 상태의 방에서만 허용하며 종료된 방과 권한이 없는 요청은 404를 반환합니다.
+
 채팅 사용 전 `CHAT_MONGODB_URI`와 `CHAT_MONGODB_DATABASE`를 지정합니다. GitHub 배포 환경에서는 URI를 Secrets에, DB 이름을 Variables에 등록합니다. 메시지 순번과 저장을 트랜잭션으로 처리하므로 트랜잭션을 지원하는 MongoDB replica set이 필요합니다. `chat_messages`와 `chat_message_counters`에 대한 권한을 준비하고, [MongoDB 인덱스 스크립트](src/main/resources/sql/chat-mongodb-index.js)를 전용 채팅 DB에 수동 적용합니다. 기존 메시지가 있으면 순번 누락과 중복을 조사하고 별도 이관 계획을 먼저 세워야 합니다. 서비스는 인덱스를 자동으로 적용하지 않습니다. MongoDB 연결은 TLS와 서버 호스트명 검증을 강제하며 서버 선택 시간은 3초, 작업 시간은 5초로 제한합니다. 격리 테스트에서만 단일 `test` 프로필과 `127.0.0.1` 단일 호스트, `directConnection=true`, `tls=false`를 모두 지정하면 평문 연결을 허용합니다. 상담·방 생성의 MySQL 트랜잭션은 MongoDB 준비 확인 전에 종료되며 이후 확인에 실패해도 생성된 상담·방은 재시도 시 재사용합니다. 설정·연결·저장 장애는 503으로 처리합니다.
 
 텍스트 메시지는 폴링 방식이며 이미지 첨부, 화상 실제 연결 여부 확인·종료 및 프론트 화면은 아직 구현되지 않았습니다.
+
+## 상담 종료 요청 API
+
+`POST /api/consultations/{consultationId}/termination`은 실제 상담 UUID, Bearer 및 Gateway 내부 인증과 `Idempotency-Key`를 사용하고 본문은 받지 않습니다. 보호자 또는 배정 수의사의 채팅 종료를 처리한 뒤 접수 결과를 202로 반환하며, `GET /api/consultations/{consultationId}/termination-actions/{actionId}`로 결과를 확인합니다. 현재 채팅 종료는 동기 처리이고 화상 종료 요청은 503을 반환합니다. 상담 업무 완료나 일지·정산 처리는 포함하지 않습니다.
+
+종료 API를 사용하기 전 [수동 스키마](src/main/resources/sql/termination-schema.sql)의 소유권·기존 데이터 호환성·접근 권한과 적용·롤백 방법을 확인해야 합니다. 서비스는 스키마를 자동 적용하지 않습니다. 실제 Gateway·배포 DB·LiveKit 연동은 검증하지 않았습니다.
 
 ## 상담 연결 검증
 
