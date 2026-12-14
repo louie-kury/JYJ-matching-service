@@ -99,4 +99,39 @@ class ConnectionSecurityTest {
         verify(store, times(2)).createOrGet(user, request, "retry-key");
     }
 
+    @Test void chatClosedDuringPreparationIsRejectedAfterPreparation() {
+        var verifier = mock(ConsultationRequestVerifier.class);
+        var store = mock(ConnectionStore.class);
+        var tokens = mock(ConnectionTokenPort.class);
+        UUID user = UUID.randomUUID(), request = UUID.randomUUID();
+        var room = new ConnectionRoom(UUID.randomUUID().toString(), "room", "CHAT");
+        when(verifier.authenticate("bearer")).thenReturn(user);
+        when(store.createOrGet(user, request, "key")).thenReturn(room);
+        when(tokens.createToken(room, user)).thenAnswer(invocation -> {
+            doThrow(new BusinessException(com.louiekury.matching.shared.exception.ErrorCode.STATE_CONFLICT))
+                .when(store).ensureChatOpen(user, request, room);
+            return new com.louiekury.matching.connection.application.ConnectionResult(room.getConsultationId(), "CHAT", "PREPARED", null, null);
+        });
+        var error = assertThrows(BusinessException.class, () -> new CreateConnectionService(verifier, store, tokens).create("bearer", request.toString(), "key"));
+        assertEquals(com.louiekury.matching.shared.exception.ErrorCode.STATE_CONFLICT, error.getErrorCode());
+        var order = inOrder(store, tokens);
+        order.verify(store).createOrGet(user, request, "key");
+        order.verify(tokens).createToken(room, user);
+        order.verify(store).ensureChatOpen(user, request, room);
+    }
+
+    @Test void openChatStillReturnsPrepared() {
+        var verifier = mock(ConsultationRequestVerifier.class);
+        var store = mock(ConnectionStore.class);
+        var tokens = mock(ConnectionTokenPort.class);
+        UUID user = UUID.randomUUID(), request = UUID.randomUUID();
+        var room = new ConnectionRoom(UUID.randomUUID().toString(), "room", "CHAT");
+        when(verifier.authenticate("bearer")).thenReturn(user);
+        when(store.createOrGet(user, request, "key")).thenReturn(room);
+        when(tokens.createToken(room, user)).thenReturn(new com.louiekury.matching.connection.application.ConnectionResult(room.getConsultationId(), "CHAT", "PREPARED", null, null));
+        var result = new CreateConnectionService(verifier, store, tokens).create("bearer", request.toString(), "key");
+        assertEquals("PREPARED", result.getStatus());
+        verify(store).ensureChatOpen(user, request, room);
+    }
+
 }

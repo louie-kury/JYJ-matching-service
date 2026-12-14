@@ -18,6 +18,24 @@ public class JdbcConnectionStore implements ConnectionStore {
     private final JdbcTemplate jdbc;
 
     @Override
+    public void ensureChatOpen(UUID accountId, UUID requestId, ConnectionRoom room) {
+        String account = accountId.toString();
+        var rooms = jdbc.query("""
+            SELECT r.uuid FROM consultation_request q
+            JOIN svc_care.consultation c ON c.request_uuid = q.uuid
+            JOIN svc_care.chat_room r ON r.consultation_id = c.id
+            WHERE q.uuid = ? AND q.status = 'MATCHED' AND q.channel = 'CHAT'
+              AND c.uuid = ? AND r.uuid = ? AND r.status = 'READY'
+              AND c.status IN ('READY', 'IN_PROGRESS') AND c.consult_type = 'CHAT'
+              AND c.caregiver_uuid = q.caregiver_uuid AND c.pet_uuid = q.pet_uuid
+              AND c.vet_uuid = q.assigned_vet_uuid AND c.hospital_uuid = q.assigned_hospital_uuid
+              AND (q.caregiver_uuid = ? OR EXISTS
+                (SELECT 1 FROM svc_clinic.veterinarian v WHERE v.uuid = q.assigned_vet_uuid AND v.account_uuid = ?))
+            """, (rs, n) -> rs.getString(1), requestId.toString(), room.getConsultationId(), room.getRoomName(), account, account);
+        if (rooms.size() != 1) throw new BusinessException(ErrorCode.STATE_CONFLICT);
+    }
+
+    @Override
     @Transactional
     public ConnectionRoom createOrGet(UUID accountId, UUID requestId, String key) {
         String account = accountId.toString();

@@ -51,10 +51,11 @@ public class ChatMessageService {
             WHERE q.uuid = ? AND q.status = 'MATCHED' AND q.channel = 'CHAT'
               AND c.caregiver_uuid = q.caregiver_uuid AND c.vet_uuid = q.assigned_vet_uuid
               AND c.pet_uuid = q.pet_uuid AND c.hospital_uuid = q.assigned_hospital_uuid
-              AND c.status IN ('READY', 'IN_PROGRESS') AND c.consult_type = 'CHAT' AND r.status = 'READY'
+              AND c.status IN ('READY', 'IN_PROGRESS') AND c.consult_type = 'CHAT'
               AND (q.caregiver_uuid = ? OR EXISTS
                 (SELECT 1 FROM svc_clinic.veterinarian v WHERE v.uuid = q.assigned_vet_uuid AND v.account_uuid = ?))
-            """ + (lock ? " FOR UPDATE" : ""), (rs, n) -> rs.getString(1), id.toString(), account, account);
+            """ + (lock ? " AND r.status = 'READY' FOR UPDATE" : " AND r.status IN ('READY', 'CLOSED')"),
+                (rs, n) -> rs.getString(1), id.toString(), account, account);
         } catch (DataAccessException exception) {
             throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE, exception);
         }

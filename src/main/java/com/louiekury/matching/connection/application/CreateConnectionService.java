@@ -35,6 +35,14 @@ public class CreateConnectionService implements CreateConnectionUseCase {
         } catch (DataAccessException | CannotCreateTransactionException exception) {
             throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE, exception);
         }
-        return tokens.createToken(room, accountId);
+        ConnectionResult result = tokens.createToken(room, accountId);
+        if ("CHAT".equals(room.getChannel())) {
+            try {
+                store.ensureChatOpen(accountId, id, room);
+            } catch (DataAccessException | CannotCreateTransactionException exception) {
+                throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE, exception);
+            }
+        }
+        return result;
     }
 }
