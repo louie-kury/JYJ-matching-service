@@ -7,6 +7,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 @Service
 @RequiredArgsConstructor
@@ -31,7 +32,7 @@ public class CreateConnectionService implements CreateConnectionUseCase {
         ConnectionRoom room;
         try {
             room = store.createOrGet(accountId, id, idempotencyKey);
-        } catch (DataAccessException exception) {
+        } catch (DataAccessException | CannotCreateTransactionException exception) {
             throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE, exception);
         }
         return tokens.createToken(room, accountId);

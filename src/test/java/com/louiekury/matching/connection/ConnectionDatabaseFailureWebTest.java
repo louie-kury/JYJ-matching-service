@@ -54,4 +54,22 @@ class ConnectionDatabaseFailureWebTest {
             .andExpect(jsonPath("$.code").value("UPSTREAM_UNAVAILABLE"));
         verifyNoInteractions(messages);
     }
+    @Test void connectionTransactionStartFailureReturns503() throws Exception {
+        var verifier = mock(ConsultationRequestVerifier.class);
+        var store = mock(ConnectionStore.class);
+        var tokens = mock(ConnectionTokenPort.class);
+        UUID account = UUID.randomUUID();
+        UUID request = UUID.randomUUID();
+        when(verifier.authenticate("Bearer token")).thenReturn(account);
+        when(store.createOrGet(account, request, "key"))
+            .thenThrow(new org.springframework.transaction.CannotCreateTransactionException("connection unavailable"));
+        var mvc = MockMvcBuilders.standaloneSetup(new ConnectionController(new CreateConnectionService(verifier, store, tokens)))
+            .setControllerAdvice(new GlobalExceptionHandler()).build();
+        mvc.perform(post("/api/consultations/{requestId}/connections", request)
+                .header("Authorization", "Bearer token").header("Idempotency-Key", "key"))
+            .andExpect(status().isServiceUnavailable())
+            .andExpect(jsonPath("$.code").value("UPSTREAM_UNAVAILABLE"));
+        verifyNoInteractions(tokens);
+    }
+
 }
