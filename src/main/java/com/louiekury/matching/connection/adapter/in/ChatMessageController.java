@@ -3,11 +3,14 @@ package com.louiekury.matching.connection.adapter.in;
 import com.louiekury.matching.connection.application.ChatMessage;
 import com.louiekury.matching.connection.application.ChatMessageService;
 import com.louiekury.matching.global.web.response.ApiResponse;
+import com.louiekury.matching.shared.exception.BusinessException;
+import com.louiekury.matching.shared.exception.ErrorCode;
 import java.util.List;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,8 +30,12 @@ public class ChatMessageController {
         @RequestHeader(value = "Authorization", required = false) String authorization,
         @RequestHeader(value = "Idempotency-Key", required = false) String key,
         @RequestBody MessageBody body) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-            .body(ApiResponse.success(service.send(authorization, requestId, key, body.getText())));
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(ApiResponse.success(service.send(authorization, requestId, key, body.getText())));
+        } catch (CannotCreateTransactionException exception) {
+            throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE, exception);
+        }
     }
 
     @GetMapping("/api/consultations/{requestId}/messages")
