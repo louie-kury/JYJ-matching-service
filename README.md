@@ -167,4 +167,36 @@ Gateway 인증 계정 UUID를 `svc_clinic.veterinarian.account_uuid`와 대조�
 
 `GET /api/consultations/{requestId}/veterinarian`은 인증된 보호자의 매칭 요청 UUID를 사용합니다. Gateway 경로는 `/matching-service/api/consultations/{requestId}/veterinarian`이며 Bearer 토큰과 Gateway 내부 인증이 필요합니다. `MATCHED` 요청에 저장된 수의사와 병원 UUID로 같은 MySQL 인스턴스의 `svc_clinic.veterinarian`과 `svc_clinic.hospital`에서 현재 이름을 조회합니다. 배정 당시 병원 UUID를 사용하며 이름의 과거 스냅샷은 저장하지 않습니다. 매칭 DB 계정에는 두 테이블에 대한 읽기 권한이 필요합니다.
 
-성공 시 `data`에 `veterinarianId`, `name`, `hospital`의 `hospitalId`와 `name`을 반환합니다. 잘못된 UUID는 400, 인증 실패는 401, 다른 보호자의 요청과 없는 요청은 404, 매칭이 확정되지 않은 요청은 409입니다. 배정 ID 누락은 500이며 수의사·병원 정보가 없거나 clinic DB 조회가 실패하면 503입니다. 실제 clinic DB 스키마·접근 권한과 Gateway 연동은 별도 확인해야 합니다. 상담 생성·연결 기능이 없어 실제 상담 상대와의 일치도 아직 검증되지 않았습니다.
+성공 시 `data`에 `veterinarianId`, `name`, `hospital`의 `hospitalId`와 `name`을 반환합니다. 잘못된 UUID는 400, 인증 실패는 401, 다른 보호자의 요청과 없는 요청은 404, 매칭이 확정되지 않은 요청은 409입니다. 배정 ID 누락은 500이며 수의사·병원 정보가 없거나 clinic DB 조회가 실패하면 503입니다. 실제 clinic DB 스키마·접근 권한과 Gateway 연동은 별도 확인해야 합니다. 상담 연결에 사용되는 배정 정보와 실제 상담 상대의 일치는 실제 연동에서 검증되지 않았습니다.
+
+## 상담 연결 API
+
+`POST /api/consultations/{requestId}/connections`는 매칭 요청 UUID를 사용합니다. Bearer 인증과 Gateway 내부 인증 정보, 1~128자의 공백 없는 출력 가능 ASCII `Idempotency-Key`가 필요합니다. 신청한 보호자 또는 해당 요청에 배정된 수의사만 호출할 수 있고, `MATCHED` 요청의 선택 채널에 따라 상담과 화상 세션 또는 채팅방을 생성하거나 재사용합니다. 다른 사용자와 없는 요청은 404, 매칭 상태·기존 상담 정보 충돌은 409, 저장소나 설정이 유효하지 않은 경우 등은 503입니다. 같은 계정의 같은 키를 다른 요청에 재사용하면 충돌하며 키는 별도 삭제 정책 없이 저장됩니다.
+
+응답 `data`에는 `consultationId`, `channel`, `status`, `serverUrl`, `participantToken`이 있습니다. `VIDEO`의 상태는 `READY`이며 `CHAT`의 상태는 `PREPARED`이고 서버 주소와 토큰은 `null`입니다. `VIDEO`의 토큰은 해당 방과 참가자로 제한되며 유효기간은 5분입니다. 응답은 `Cache-Control: no-store`이며 토큰을 로그에 기록하거나 타인에게 전달하지 마세요. 재시도 시 상담과 방은 재사용하지만 토큰 값은 달라질 수 있습니다. `READY`와 `PREPARED`는 각각 화상 접속 정보 또는 채팅방 메타데이터가 준비됐다는 뜻이고 실제 두 참가자의 연결이나 상담 진행을 뜻하지 않습니다. 채팅 연결 준비 시 MongoDB 읽기를 확인하지만 쓰기 권한과 트랜잭션 성공을 보장하지는 않습니다.
+
+LiveKit Cloud 사용을 위해 각 환경에 `LIVEKIT_URL`(사용자 정보·쿼리·프래그먼트가 없는 `wss` 주소), `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`(UTF-8 기준 32바이트 이상)을 설정합니다. GitHub 배포 환경에서는 URL을 Variables에, 키와 시크릿을 Secrets에 등록합니다. 배포 워크플로는 값이 비어 있어도 기존 배포를 중단하지 않지만, 화상 연결 API는 설정이 없거나 유효하지 않으면 503을 반환합니다. 실제 LiveKit 계정이나 비밀값은 저장소에 기록하지 않습니다.
+
+실행 전 매칭 DB와 같은 MySQL 인스턴스의 `svc_care`, `svc_clinic` 스키마 접근 권한을 준비하고 신청 진료과 UUID와 `svc_care.medical_subject.uuid`가 일치하는지 확인해야 합니다. 매칭 DB 계정은 매칭 요청·멱등성 테이블 및 `svc_care.consultation`, `svc_care.video_session`, `svc_care.chat_room`의 조회·쓰기와 `svc_care.medical_subject`, `svc_clinic.veterinarian` 조회 권한이 필요합니다. [수동 DB 준비 SQL](src/main/resources/sql/connection-schema.sql)의 중복 조회 결과가 비어 있는지 확인하고 기존 데이터와 적용·롤백 방안을 검토한 뒤 이 SQL을 적용합니다. 이 SQL은 멱등성 테이블과 상담 요청별·화상 상담별 유일 제약을 추가하며 서비스가 자동으로 적용하지 않습니다. 기존 다중 세션이나 중복 상담이 있다면 임의로 삭제하지 말고 먼저 정리 방안을 결정해야 합니다.
+
+## 상담 텍스트 메시지 API
+
+`POST /api/consultations/{requestId}/messages`에 `{"text":"내용"}`과 `Idempotency-Key`를 보내면 저장합니다. 내용은 공백만으로 이루어질 수 없고 최대 4,000자입니다. 같은 방·보낸 사람·키의 같은 내용 재시도는 기존 메시지를 반환하며 다른 내용은 409입니다. 본인이나 배정된 수의사이며 채팅방이 준비된 요청만 사용할 수 있습니다.
+
+`GET /api/consultations/{requestId}/messages?after=0`은 `sequence` 오름차순으로 최대 100건을 반환합니다. `after` 기본값은 0이며 마지막으로 받은 `sequence`를 다음 `after`로 사용해 계속 조회하거나 폴링합니다. 각 메시지는 `id`, `sequence`, `senderId`, `text`, `createdAt`을 포함합니다. 두 API는 Bearer 및 Gateway 내부 인증이 필요하며 응답에 `Cache-Control: no-store`를 적용합니다.
+
+채팅 사용 전 `CHAT_MONGODB_URI`와 `CHAT_MONGODB_DATABASE`를 지정합니다. GitHub 배포 환경에서는 URI를 Secrets에, DB 이름을 Variables에 등록합니다. 메시지 순번과 저장을 트랜잭션으로 처리하므로 트랜잭션을 지원하는 MongoDB replica set이 필요합니다. `chat_messages`와 `chat_message_counters`에 대한 권한을 준비하고, [MongoDB 인덱스 스크립트](src/main/resources/sql/chat-mongodb-index.js)를 전용 채팅 DB에 수동 적용합니다. 기존 메시지가 있으면 순번 누락과 중복을 조사하고 별도 이관 계획을 먼저 세워야 합니다. 서비스는 인덱스를 자동으로 적용하지 않습니다. MongoDB 연결은 TLS와 서버 호스트명 검증을 강제하며 서버 선택 시간은 3초, 작업 시간은 5초로 제한합니다. 격리 테스트에서만 단일 `test` 프로필과 `127.0.0.1` 단일 호스트, `directConnection=true`, `tls=false`를 모두 지정하면 평문 연결을 허용합니다. 상담·방 생성의 MySQL 트랜잭션은 MongoDB 준비 확인 전에 종료되며 이후 확인에 실패해도 생성된 상담·방은 재시도 시 재사용합니다. 설정·연결·저장 장애는 503으로 처리합니다.
+
+텍스트 메시지는 폴링 방식이며 이미지 첨부, 화상 실제 연결 여부 확인·종료 및 프론트 화면은 아직 구현되지 않았습니다.
+
+## 상담 연결 검증
+
+격리된 MySQL 8.4.13에서 수동 SQL 적용 후 12개 동시 요청의 상담·방 중복 방지, 타인 접근과 멱등 키 충돌을 확인했습니다. 격리 MongoDB 8.0 replica set에서는 105건 메시지의 커서 조회, 재전송·내용 충돌과 30건 동시 전송 순번을 확인했습니다. 응답하지 않는 TLS 서버에 대한 시간 제한도 별도 테스트했습니다. 이는 전용 테스트 스키마의 결과이며 실제 배포 DB, Gateway, LiveKit 및 두 참가자의 실제 연결 검증을 대신하지 않습니다.
+
+DB 통합 검사는 데이터를 생성하므로 **빈 전용 테스트 인스턴스에서만** 실행합니다. MySQL은 테스트가 사용하는 `consultation_request`, `connection_idempotency`, `svc_care`, `svc_clinic` 스키마와 수동 SQL을 미리 준비해야 합니다. 전용 테스트 계정 설정은 테스트 코드를 확인합니다. MongoDB는 트랜잭션을 지원하는 replica set과 `isolated_connection_test` DB가 필요합니다. 아래 환경 변수는 각각 준비한 격리 인스턴스의 주소로 지정합니다. MongoDB 평문 연결 예외는 앞의 로컬 테스트 조건에 한정됩니다.
+
+```bash
+I40_ISOLATED_MYSQL_URL='<전용 MySQL JDBC URL>' ./gradlew test --tests '*IsolatedMysqlConnectionIntegrationTest'
+I40_ISOLATED_MONGO_URI='<전용 MongoDB URI>' ./gradlew test --tests '*IsolatedMongoConnectionIntegrationTest'
+./gradlew test --tests '*MongoUnresponsiveServerTest'
+```
