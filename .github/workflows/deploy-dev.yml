@@ -45,6 +45,11 @@ jobs:
           MATCHING_OFFER_SCHEDULER_ENABLED: ${{ vars.MATCHING_OFFER_SCHEDULER_ENABLED || 'false' }}
           MATCHING_GATEWAY_BASE_URL: ${{ secrets.MATCHING_GATEWAY_BASE_URL || vars.MATCHING_GATEWAY_BASE_URL }}
           MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${{ secrets.MATCHING_AUTH_INTERNAL_TOKEN_SECRET || vars.MATCHING_AUTH_INTERNAL_TOKEN_SECRET }}
+          LIVEKIT_URL: ${{ vars.LIVEKIT_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+          CHAT_MONGODB_URI: ${{ secrets.CHAT_MONGODB_URI }}
+          CHAT_MONGODB_DATABASE: ${{ vars.CHAT_MONGODB_DATABASE }}
         run: |
           @'
           services:
@@ -63,6 +68,11 @@ jobs:
                 MATCHING_OFFER_SCHEDULER_ENABLED: ${MATCHING_OFFER_SCHEDULER_ENABLED:?}
                 MATCHING_GATEWAY_BASE_URL: ${MATCHING_GATEWAY_BASE_URL:?}
                 MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${MATCHING_AUTH_INTERNAL_TOKEN_SECRET:?}
+                LIVEKIT_URL: ${LIVEKIT_URL:-}
+                LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+                LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+                CHAT_MONGODB_URI: ${CHAT_MONGODB_URI:-}
+                CHAT_MONGODB_DATABASE: ${CHAT_MONGODB_DATABASE:-}
               networks: [app]
           networks:
             app:
