@@ -42,7 +42,7 @@ CI는 배포 워크플로를 호출할 때 Secrets를 전달합니다. 이미지
 | Secrets | `DOCKER_USERNAME`, `DOCKER_PASSWORD` | Docker Hub 계정과 이미지 게시·가져오기용 토큰 |
 | Secrets (`prod`만) | `EC2_HOST`, `EC2_SSH_KEY`, `EC2_KNOWN_HOSTS` | 운영 호스트, SSH 개인키, 해당 호스트의 검증된 known_hosts 항목 |
 
-개발 환경 배포에서는 DB 설정으로 `MYSQL_URL`, `MYSQL_USERNAME`을 Variables에, `MYSQL_PASSWORD`를 Secrets에 등록합니다. 기존 `MATCHING_DB_*` 이름도 대체값으로 사용할 수 있으며 두 이름이 모두 있으면 `MYSQL_*`가 우선합니다. 운영 배포는 현재 `MATCHING_DB_*`를 전달합니다.
+개발 및 운영 배포에서는 DB 설정으로 `MYSQL_URL`, `MYSQL_USERNAME`을 Variables에, `MYSQL_PASSWORD`를 Secrets에 등록할 수 있습니다. 기존 `MATCHING_DB_*` 이름도 대체값으로 사용할 수 있으며 두 이름이 모두 있으면 `MYSQL_*`가 우선합니다. 운영 배포는 선택된 값을 컨테이너의 `MATCHING_DB_*`로 전달합니다.
 
 선택 항목은 `IMAGE_REPOSITORY`(기본 `<DOCKER_USERNAME>/matching`), `IMAGE_TAG`(추가 게시 태그, 기본 `latest`), `SPRING_PROFILES_ACTIVE`(기본 `dev` 또는 `prod`), `COMPOSE_PROJECT_NAME`(기본 `matching-service`), `DOCKER_NETWORK`(기본 `louiekury-network`), 운영의 `EC2_USER`(기본 `ubuntu`)입니다. 수동 배포는 `IMAGE_TAG`를 지정하면 그 태그를, 생략하면 선택한 브랜치의 커밋 SHA를 사용합니다.
 
