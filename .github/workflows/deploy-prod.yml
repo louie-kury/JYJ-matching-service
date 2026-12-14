@@ -42,12 +42,19 @@ jobs:
           DOCKER_NETWORK: ${{ secrets.DOCKER_NETWORK || vars.DOCKER_NETWORK || 'pawintalk-network' }}
           SPRING_PROFILES_ACTIVE: ${{ secrets.SPRING_PROFILES_ACTIVE || vars.SPRING_PROFILES_ACTIVE || 'prod' }}
           EUREKA_SERVER_URL: ${{ secrets.EUREKA_SERVER_URL || vars.EUREKA_SERVER_URL }}
+          SWAGGER_ENABLED: ${{ vars.SWAGGER_ENABLED || 'false' }}
+          SWAGGER_API_DOCS_PATH: ${{ vars.SWAGGER_API_DOCS_PATH || '/v3/api-docs' }}
           MATCHING_DB_URL: ${{ secrets.MATCHING_DB_URL || vars.MATCHING_DB_URL }}
           MATCHING_DB_USERNAME: ${{ secrets.MATCHING_DB_USERNAME || vars.MATCHING_DB_USERNAME }}
           MATCHING_DB_PASSWORD: ${{ secrets.MATCHING_DB_PASSWORD || vars.MATCHING_DB_PASSWORD }}
           MATCHING_OFFER_SCHEDULER_ENABLED: ${{ vars.MATCHING_OFFER_SCHEDULER_ENABLED || 'false' }}
           MATCHING_GATEWAY_BASE_URL: ${{ secrets.MATCHING_GATEWAY_BASE_URL || vars.MATCHING_GATEWAY_BASE_URL }}
           MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${{ secrets.MATCHING_AUTH_INTERNAL_TOKEN_SECRET || vars.MATCHING_AUTH_INTERNAL_TOKEN_SECRET }}
+          LIVEKIT_URL: ${{ vars.LIVEKIT_URL }}
+          LIVEKIT_API_KEY: ${{ secrets.LIVEKIT_API_KEY }}
+          LIVEKIT_API_SECRET: ${{ secrets.LIVEKIT_API_SECRET }}
+          CHAT_MONGODB_URI: ${{ secrets.CHAT_MONGODB_URI }}
+          CHAT_MONGODB_DATABASE: ${{ vars.CHAT_MONGODB_DATABASE }}
         run: |
           set -euo pipefail
           : "${EC2_HOST:?}" "${SSH_KEY:?}" "${KNOWN_HOSTS:?}"
@@ -71,12 +78,19 @@ jobs:
               environment:
                 SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?}
                 EUREKA_SERVER_URL: ${EUREKA_SERVER_URL:?}
+                SWAGGER_ENABLED: ${SWAGGER_ENABLED:?}
+                SWAGGER_API_DOCS_PATH: ${SWAGGER_API_DOCS_PATH:?}
                 MATCHING_DB_URL: ${MATCHING_DB_URL:?}
                 MATCHING_DB_USERNAME: ${MATCHING_DB_USERNAME:?}
                 MATCHING_DB_PASSWORD: ${MATCHING_DB_PASSWORD:?}
                 MATCHING_OFFER_SCHEDULER_ENABLED: ${MATCHING_OFFER_SCHEDULER_ENABLED:?}
                 MATCHING_GATEWAY_BASE_URL: ${MATCHING_GATEWAY_BASE_URL:?}
                 MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${MATCHING_AUTH_INTERNAL_TOKEN_SECRET:?}
+                LIVEKIT_URL: ${LIVEKIT_URL:-}
+                LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+                LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+                CHAT_MONGODB_URI: ${CHAT_MONGODB_URI:-}
+                CHAT_MONGODB_DATABASE: ${CHAT_MONGODB_DATABASE:-}
               networks: [app]
           networks:
             app:
