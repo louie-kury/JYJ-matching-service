@@ -76,4 +76,27 @@ class ConnectionSecurityTest {
         verify(messages).assertAvailable();
     }
 
+
+    @Test void failedConnectionPreparationCanBeRetriedWithoutClaimingSuccess() {
+        ConsultationRequestVerifier verifier = mock(ConsultationRequestVerifier.class);
+        ConnectionStore store = mock(ConnectionStore.class);
+        ConnectionTokenPort tokens = mock(ConnectionTokenPort.class);
+        UUID user = UUID.randomUUID();
+        UUID request = UUID.randomUUID();
+        ConnectionRoom room = new ConnectionRoom(UUID.randomUUID().toString(), "existing-room", "CHAT");
+        when(verifier.authenticate("bearer")).thenReturn(user);
+        when(store.createOrGet(user, request, "retry-key")).thenReturn(room);
+        when(tokens.createToken(room, user))
+            .thenThrow(new BusinessException(com.louiekury.matching.shared.exception.ErrorCode.UPSTREAM_UNAVAILABLE))
+            .thenReturn(new com.louiekury.matching.connection.application.ConnectionResult(
+                room.getConsultationId(), "CHAT", "PREPARED", null, null));
+        var service = new CreateConnectionService(verifier, store, tokens);
+
+        assertThrows(BusinessException.class, () -> service.create("bearer", request.toString(), "retry-key"));
+        var result = service.create("bearer", request.toString(), "retry-key");
+        assertEquals(room.getConsultationId(), result.getConsultationId());
+        assertEquals("PREPARED", result.getStatus());
+        verify(store, times(2)).createOrGet(user, request, "retry-key");
+    }
+
 }
