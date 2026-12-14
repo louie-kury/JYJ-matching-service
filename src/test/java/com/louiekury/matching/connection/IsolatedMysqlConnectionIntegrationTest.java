@@ -76,4 +76,35 @@ class IsolatedMysqlConnectionIntegrationTest {
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM svc_care.consultation WHERE request_uuid=?", Integer.class, request.toString()));
     }
 
+    @Test void databaseFailureAfterIdempotencyInsertRollsBackTransaction() {
+        var source = new DriverManagerDataSource(System.getenv("I40_ISOLATED_MYSQL_URL"), "root", "isolated-test-only");
+        var jdbc = new JdbcTemplate(source);
+        var failingJdbc = org.mockito.Mockito.spy(jdbc);
+        var tx = new TransactionTemplate(new DataSourceTransactionManager(source));
+        var request = UUID.randomUUID();
+        var guardian = UUID.randomUUID();
+        jdbc.update("INSERT INTO consultation_request VALUES (?, ?, ?, ?, 'VIDEO', false, 'MATCHED', ?, ?)",
+            request.toString(), guardian.toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString(),
+            UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        org.mockito.Mockito.doAnswer(invocation -> {
+            String sql = invocation.getArgument(0);
+            if (sql.startsWith("SELECT id FROM svc_care.medical_subject")) {
+                throw new org.springframework.dao.DataAccessResourceFailureException("simulated database failure");
+            }
+            return invocation.callRealMethod();
+        }).when(failingJdbc).query(org.mockito.ArgumentMatchers.anyString(),
+            org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.RowMapper<Long>>any(),
+            org.mockito.ArgumentMatchers.<Object[]>any());
+        var verifier = org.mockito.Mockito.mock(com.louiekury.matching.request.application.port.out.ConsultationRequestVerifier.class);
+        org.mockito.Mockito.when(verifier.authenticate("bearer")).thenReturn(guardian);
+        var service = new com.louiekury.matching.connection.application.CreateConnectionService(
+            verifier, new JdbcConnectionStore(failingJdbc),
+            org.mockito.Mockito.mock(com.louiekury.matching.connection.application.ConnectionTokenPort.class));
+        var error = assertThrows(BusinessException.class,
+            () -> tx.execute(status -> service.create("bearer", request.toString(), "rollback-key")));
+        assertEquals(com.louiekury.matching.shared.exception.ErrorCode.UPSTREAM_UNAVAILABLE, error.getErrorCode());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM connection_idempotency WHERE account_uuid=? AND idempotency_key=?",
+            Integer.class, guardian.toString(), "rollback-key"));
+    }
+
 }

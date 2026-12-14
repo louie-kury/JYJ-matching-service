@@ -6,6 +6,7 @@ import com.louiekury.matching.shared.exception.ErrorCode;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -39,7 +40,9 @@ public class ChatMessageService {
             throw new BusinessException(ErrorCode.VALIDATION_ERROR);
         }
         String account = accountId.toString();
-        var rooms = jdbc.query("""
+        List<String> rooms;
+        try {
+            rooms = jdbc.query("""
             SELECT r.uuid FROM consultation_request q
             JOIN svc_care.consultation c ON c.request_uuid = q.uuid
             JOIN svc_care.chat_room r ON r.consultation_id = c.id
@@ -50,6 +53,9 @@ public class ChatMessageService {
               AND (q.caregiver_uuid = ? OR EXISTS
                 (SELECT 1 FROM svc_clinic.veterinarian v WHERE v.uuid = q.assigned_vet_uuid AND v.account_uuid = ?))
             """, (rs, n) -> rs.getString(1), id.toString(), account, account);
+        } catch (DataAccessException exception) {
+            throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE, exception);
+        }
         if (rooms.size() != 1) throw new BusinessException(ErrorCode.NOT_FOUND);
         return rooms.get(0);
     }

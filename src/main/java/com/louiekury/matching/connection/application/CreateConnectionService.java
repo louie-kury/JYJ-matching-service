@@ -5,6 +5,7 @@ import com.louiekury.matching.shared.exception.BusinessException;
 import com.louiekury.matching.shared.exception.ErrorCode;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -27,6 +28,12 @@ public class CreateConnectionService implements CreateConnectionUseCase {
         }
         if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128
             || !idempotencyKey.matches("[\\x21-\\x7E]+")) throw new BusinessException(ErrorCode.VALIDATION_ERROR);
-        return tokens.createToken(store.createOrGet(accountId, id, idempotencyKey), accountId);
+        ConnectionRoom room;
+        try {
+            room = store.createOrGet(accountId, id, idempotencyKey);
+        } catch (DataAccessException exception) {
+            throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE, exception);
+        }
+        return tokens.createToken(room, accountId);
     }
 }
