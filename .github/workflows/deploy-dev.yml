@@ -1,0 +1,72 @@
+name: 개발 PC 배포
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy-dev-matching-service
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref_name == 'dev' || github.ref_name == 'develop'
+    runs-on: [self-hosted, Windows]
+    environment: dev
+    steps:
+      - name: DB 준비 상태 확인
+        if: ${{ vars.MATCHING_DEV_DB_SCHEMA_READY != 'true' }}
+        shell: powershell
+        run: |
+          throw '개발 DB 스키마와 초기 데이터 확인 후 MATCHING_DEV_DB_SCHEMA_READY를 true로 설정하세요.'
+
+      - name: Docker Hub 로그인
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME || vars.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD || vars.DOCKER_PASSWORD }}
+
+      - name: 매칭 서비스 배포
+        shell: powershell
+        env:
+          DEPLOY_IMAGE: >-
+            ${{ format('{0}:{1}',
+                secrets.IMAGE_REPOSITORY || vars.IMAGE_REPOSITORY || format('{0}/matching', secrets.DOCKER_USERNAME || vars.DOCKER_USERNAME),
+                github.event_name == 'workflow_dispatch' && (secrets.IMAGE_TAG || vars.IMAGE_TAG) || github.sha) }}
+          COMPOSE_PROJECT_NAME: ${{ secrets.COMPOSE_PROJECT_NAME || vars.COMPOSE_PROJECT_NAME || 'matching-service' }}
+          COMPOSE_DISABLE_ENV_FILE: 'true'
+          DOCKER_NETWORK: ${{ secrets.DOCKER_NETWORK || vars.DOCKER_NETWORK || 'pawintalk-network' }}
+          SPRING_PROFILES_ACTIVE: ${{ secrets.SPRING_PROFILES_ACTIVE || vars.SPRING_PROFILES_ACTIVE || 'dev' }}
+          EUREKA_SERVER_URL: ${{ secrets.EUREKA_SERVER_URL || vars.EUREKA_SERVER_URL }}
+          SWAGGER_ENABLED: ${{ vars.SWAGGER_ENABLED || 'false' }}
+          SWAGGER_API_DOCS_PATH: ${{ vars.SWAGGER_API_DOCS_PATH || '/v3/api-docs' }}
+          MYSQL_URL: ${{ secrets.MYSQL_URL || vars.MYSQL_URL || secrets.MATCHING_DB_URL || vars.MATCHING_DB_URL }}
+          MYSQL_USERNAME: ${{ secrets.MYSQL_USERNAME || vars.MYSQL_USERNAME || secrets.MATCHING_DB_USERNAME || vars.MATCHING_DB_USERNAME }}
+          MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD || vars.MYSQL_PASSWORD || secrets.MATCHING_DB_PASSWORD || vars.MATCHING_DB_PASSWORD }}
+          MATCHING_OFFER_SCHEDULER_ENABLED: ${{ vars.MATCHING_OFFER_SCHEDULER_ENABLED || 'false' }}
+          MATCHING_GATEWAY_BASE_URL: ${{ secrets.MATCHING_GATEWAY_BASE_URL || vars.MATCHING_GATEWAY_BASE_URL }}
+          MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${{ secrets.MATCHING_AUTH_INTERNAL_TOKEN_SECRET || vars.MATCHING_AUTH_INTERNAL_TOKEN_SECRET }}
+        run: |
+          @'
+          services:
+            matching-service:
+              image: ${DEPLOY_IMAGE:?}
+              environment:
+                SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?}
+                EUREKA_SERVER_URL: ${EUREKA_SERVER_URL:?}
+                EUREKA_INSTANCE_HOSTNAME: matching-service
+                EUREKA_INSTANCE_PREFER_IP_ADDRESS: "false"
+                SWAGGER_ENABLED: ${SWAGGER_ENABLED:?}
+                SWAGGER_API_DOCS_PATH: ${SWAGGER_API_DOCS_PATH:?}
+                MYSQL_URL: ${MYSQL_URL:?}
+                MYSQL_USERNAME: ${MYSQL_USERNAME:?}
+                MYSQL_PASSWORD: ${MYSQL_PASSWORD:?}
+                MATCHING_OFFER_SCHEDULER_ENABLED: ${MATCHING_OFFER_SCHEDULER_ENABLED:?}
+                MATCHING_GATEWAY_BASE_URL: ${MATCHING_GATEWAY_BASE_URL:?}
+                MATCHING_AUTH_INTERNAL_TOKEN_SECRET: ${MATCHING_AUTH_INTERNAL_TOKEN_SECRET:?}
+              networks: [app]
+          networks:
+            app:
+              name: ${DOCKER_NETWORK:?}
+              external: true
+          '@ | docker compose -f - up -d --no-deps --pull always --wait matching-service
+          if ($LASTEXITCODE -ne 0) { throw '매칭 서비스 배포에 실패했습니다.' }
