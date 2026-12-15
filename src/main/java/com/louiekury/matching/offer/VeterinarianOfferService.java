@@ -2,6 +2,7 @@ package com.louiekury.matching.offer;
 
 import com.louiekury.matching.offer.VeterinarianOfferController.AcceptanceResponse;
 import com.louiekury.matching.offer.VeterinarianOfferController.OfferResponse;
+import com.louiekury.matching.request.adapter.in.web.dto.response.AssignmentReleaseResponse;
 import com.louiekury.matching.shared.exception.BusinessException;
 import com.louiekury.matching.shared.exception.ErrorCode;
 import java.util.List;
@@ -97,5 +98,25 @@ public class VeterinarianOfferService {
         if (jdbc.update("UPDATE match_offer SET status = 'ACCEPTED', responded_at = UTC_TIMESTAMP(6) WHERE uuid = ? AND status = 'OFFERED'", offerId.toString()) != 1)
             throw new IllegalStateException("Offer changed during acceptance");
         return new AcceptanceResponse(offerId, UUID.fromString(requestUuid), "MATCHED");
+    }
+
+    @Transactional
+    public AssignmentReleaseResponse release(UUID account, UUID requestId) {
+        var rows = jdbc.query("""
+            SELECT caregiver_uuid, assigned_vet_uuid, status
+              FROM consultation_request WHERE uuid = ? FOR UPDATE
+            """, (rs, n) -> new String[] {rs.getString(1), rs.getString(2), rs.getString(3)}, requestId.toString());
+        if (rows.size() != 1) throw new BusinessException(ErrorCode.NOT_FOUND, "매칭 요청을 찾을 수 없습니다.");
+        String caregiver = rows.get(0)[0];
+        String vet = rows.get(0)[1];
+        boolean caregiverCall = account.toString().equals(caregiver);
+        boolean vetCall = vet != null && !jdbc.query(
+            "SELECT uuid FROM svc_clinic.veterinarian WHERE uuid = ? AND account_uuid = ?",
+            (rs, n) -> rs.getString(1), vet, account.toString()).isEmpty();
+        if (!caregiverCall && !vetCall) throw new BusinessException(ErrorCode.NOT_FOUND, "매칭 요청을 찾을 수 없습니다.");
+        if (vet != null) {
+            jdbc.update("DELETE FROM active_vet_assignment WHERE vet_uuid = ? AND request_uuid = ?", vet, requestId.toString());
+        }
+        return AssignmentReleaseResponse.released(requestId);
     }
 }
