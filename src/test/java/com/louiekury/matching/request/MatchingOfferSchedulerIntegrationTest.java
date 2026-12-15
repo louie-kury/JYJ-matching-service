@@ -123,6 +123,33 @@ class MatchingOfferSchedulerIntegrationTest {
             "이미 배정된 수의사에게 다른 요청의 수락 불가능한 제안을 표시하지 않습니다");
     }
 
+    @Test void releasedAssignmentLetsTheVeterinarianReceiveTheNextOffer() {
+        candidate(firstVet, firstHospital, "0.001000");
+        scheduler.generate();
+        UUID account = vetAccount(firstVet);
+        offerService.accept(account, offerId(requestId));
+        UUID secondRequest = requests.create(MatchingRequestInput.of(owner, UUID.randomUUID(), UUID.randomUUID(),
+            UUID.randomUUID().toString(), "CHAT", false, BigDecimal.ZERO, BigDecimal.ZERO, "test", List.of())).getId();
+
+        scheduler.generate();
+        assertEquals(0, offeredCount(secondRequest, firstVet));
+        assertTrue(offerService.list(account).isEmpty());
+        assertThrows(BusinessException.class, () -> offerService.release(UUID.randomUUID(), requestId));
+        assertEquals(1, assignmentCount(firstVet));
+
+        assertEquals("RELEASED", offerService.release(account, requestId).getStatus());
+        jdbc.update("INSERT INTO active_vet_assignment (vet_uuid, request_uuid) VALUES (?, ?)", firstVet.toString(), requestId.toString());
+        assertEquals("RELEASED", offerService.release(owner, requestId).getStatus());
+        assertEquals("RELEASED", offerService.release(owner, requestId).getStatus());
+        assertEquals(0, assignmentCount(firstVet));
+
+        scheduler.generate();
+        assertEquals(1, offeredCount(secondRequest, firstVet));
+        var offers = offerService.list(account);
+        assertEquals(1, offers.size());
+        assertEquals(secondRequest, offers.get(0).getRequestId());
+    }
+
     @Test void schedulerOffersNextVeterinarianWithoutWaitingForAssignedVeterinarianDeadline() {
         candidate(firstVet, firstHospital, "0.001000");
         UUID secondRequest = requests.create(MatchingRequestInput.of(owner, UUID.randomUUID(), UUID.randomUUID(),
@@ -301,6 +328,14 @@ class MatchingOfferSchedulerIntegrationTest {
 
     private UUID offerId(UUID request) {
         return UUID.fromString(jdbc.queryForObject("SELECT o.uuid FROM match_offer o JOIN consultation_request r ON r.id = o.request_id WHERE r.uuid = ? AND o.vet_uuid = ?", String.class, request.toString(), firstVet.toString()));
+    }
+
+    private int offeredCount(UUID request, UUID vet) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM match_offer o JOIN consultation_request r ON r.id = o.request_id WHERE r.uuid = ? AND o.vet_uuid = ? AND o.status = 'OFFERED'", Integer.class, request.toString(), vet.toString());
+    }
+
+    private int assignmentCount(UUID vet) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM active_vet_assignment WHERE vet_uuid = ?", Integer.class, vet.toString());
     }
 
     private UUID vetAccount(UUID vet) {
