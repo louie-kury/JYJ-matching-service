@@ -173,7 +173,7 @@ Gateway 인증 계정 UUID를 `svc_clinic.veterinarian.account_uuid`와 대조�
 
 `POST /api/consultations/{requestId}/connections`는 매칭 요청 UUID를 사용합니다. Bearer 인증과 Gateway 내부 인증 정보, 1~128자의 공백 없는 출력 가능 ASCII `Idempotency-Key`가 필요합니다. 신청한 보호자 또는 해당 요청에 배정된 수의사만 호출할 수 있고, `MATCHED` 요청의 선택 채널에 따라 상담과 화상 세션 또는 채팅방을 생성하거나 재사용합니다. 다른 사용자와 없는 요청은 404, 매칭 상태·기존 상담 정보 충돌은 409, 저장소나 설정이 유효하지 않은 경우 등은 503입니다. 같은 계정의 같은 키를 다른 요청에 재사용하면 충돌하며 키는 별도 삭제 정책 없이 저장됩니다.
 
-응답 `data`에는 `consultationId`, `channel`, `status`, `serverUrl`, `participantToken`이 있습니다. `VIDEO`의 상태는 `READY`이며 `CHAT`의 상태는 `PREPARED`이고 서버 주소와 토큰은 `null`입니다. `VIDEO`의 토큰은 해당 방과 참가자로 제한되며 유효기간은 5분입니다. 응답은 `Cache-Control: no-store`이며 토큰을 로그에 기록하거나 타인에게 전달하지 마세요. 재시도 시 상담과 방은 재사용하지만 토큰 값은 달라질 수 있습니다. `READY`와 `PREPARED`는 각각 화상 접속 정보 또는 채팅방 메타데이터가 준비됐다는 뜻이고 실제 두 참가자의 연결이나 상담 진행을 뜻하지 않습니다. 채팅 연결 준비 시 MongoDB 읽기를 확인하지만 쓰기 권한과 트랜잭션 성공을 보장하지는 않습니다.
+응답 `data`에는 `consultationId`, `channel`, `status`, `serverUrl`, `participantToken`이 있습니다. `VIDEO`의 상태는 `READY`이며 `CHAT`의 상태는 `PREPARED`이고 서버 주소와 토큰은 `null`입니다. `VIDEO`의 토큰은 해당 방과 참가자로 제한되며 유효기간은 5분입니다. 응답은 `Cache-Control: no-store`이며 토큰을 로그에 기록하거나 타인에게 전달하지 마세요. 재시도 시 상담과 방은 재사용하지만 토큰 값은 달라질 수 있습니다. 동일한 LiveKit 프로젝트에서 진행 중인 상담의 미종료 `LIVE` 화상방도 재사용합니다. 방을 조회한 이후 응답을 전달하기 전 종료되는 경합과 실제 LiveKit 방의 존재 여부는 별도 확인이 필요합니다. `READY`와 `PREPARED`는 각각 화상 접속 정보 또는 채팅방 메타데이터가 준비됐다는 뜻이고 실제 두 참가자의 연결이나 상담 진행을 뜻하지 않습니다. 채팅 연결 준비 시 MongoDB 읽기를 확인하지만 쓰기 권한과 트랜잭션 성공을 보장하지는 않습니다.
 
 채팅 연결은 MongoDB 준비 확인 뒤 상담 참여 권한과 방 상태를 다시 확인합니다. 그 전에 방이 종료됐다면 409를 반환합니다. 재확인 직후부터 응답 전달 전까지 종료되는 경합은 남아 있어 응답만으로 방이 계속 열려 있다고 보장하지 않습니다.
 

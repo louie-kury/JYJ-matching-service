@@ -43,6 +43,19 @@ WHERE c.column_name IS NULL ORDER BY e.column_name;
 SELECT status, COUNT(*) AS request_count
 FROM svc_matching.consultation_request GROUP BY status ORDER BY status;
 
+-- Observe legacy open video-session state without exposing room keys or IDs.
+SELECT c.status AS consultation_status, v.provider, v.status AS video_status,
+       CASE WHEN v.id IS NULL THEN 'NO_SESSION'
+            WHEN v.ended_at IS NULL THEN 'NO_END_TIME' ELSE 'END_TIME_PRESENT' END AS end_time_state,
+       COUNT(*) AS session_count
+FROM svc_matching.consultation_request r
+JOIN svc_care.consultation c ON c.request_uuid = r.uuid
+LEFT JOIN svc_care.video_session v ON v.consultation_id = c.id
+WHERE r.status = 'ASSIGNED' AND r.channel = 'VIDEO'
+GROUP BY c.status, v.provider, v.status,
+         CASE WHEN v.id IS NULL THEN 'NO_SESSION'
+              WHEN v.ended_at IS NULL THEN 'NO_END_TIME' ELSE 'END_TIME_PRESENT' END;
+
 -- Legacy assignments must not be silently mapped if their consultation differs.
 SELECT COUNT(*) AS legacy_assignment_mismatch_count
 FROM svc_matching.consultation_request r
@@ -84,6 +97,17 @@ ORDER BY care.name;
 -- Check all names, including those absent from the care table.
 SELECT COUNT(*) AS care_subject_count FROM svc_care.medical_subject
 WHERE name IN ('내과', '외과', '피부과', '안과', '치과', '기타');
+
+-- Shared care status constraints must be reviewed with their owner before DDL.
+SELECT tc.table_name, tc.constraint_name, cc.check_clause
+FROM information_schema.check_constraints cc
+JOIN information_schema.table_constraints tc
+  ON tc.constraint_schema = cc.constraint_schema AND tc.constraint_name = cc.constraint_name
+WHERE tc.table_schema = 'svc_care'
+  AND ((tc.table_name = 'consultation' AND tc.constraint_name = 'chk_consult_status')
+    OR (tc.table_name = 'video_session' AND tc.constraint_name = 'chk_video_status')
+    OR (tc.table_name = 'chat_room' AND tc.constraint_name = 'chk_chat_room_status'))
+ORDER BY tc.table_name;
 
 SELECT cc.check_clause
 FROM information_schema.check_constraints cc
