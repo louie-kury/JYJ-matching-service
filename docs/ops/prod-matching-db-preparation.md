@@ -6,7 +6,7 @@
 
 `src/main/resources/sql/prod-schema-preflight.sql`은 MySQL 8.4의 운영 인스턴스에서 읽기 전용으로 실행한다. 계정에는 `information_schema`와 `svc_matching`, `svc_care` 조회 권한이 필요하다. 결과는 DB 이름·테이블명·상태별 건수·과목명만 포함하고 개인 식별자를 출력하지 않는다. 일부 필수 테이블이 없다면 앞부분의 누락 목록을 확인하고 이후 해당 테이블 조회 오류를 해결한 뒤 재실행한다. 이 점검의 성공만으로 DB가 배포 준비됐다고 판단하지 않는다.
 
-2026-12-15 읽기 전용 확인에서는 매칭 DB의 `request_media`, `active_vet_assignment`, `connection_idempotency`, `termination_action`, `termination_idempotency`와 `consultation_request.idempotency_key`, `pet_name_snapshot`이 없었다. `svc_care`와 `svc_matching`의 진료과목 6개 UUID는 일치했다. 기존 `ASSIGNED` 요청 1건은 `IN_PROGRESS` 상담에 연결되어 있었으며 해당 요청과 상담의 주요 식별·채널 값 불일치, 상담 요청 UUID 중복, 상담별 화상 세션 중복은 각각 0건이었다. 이는 확인 시점의 스냅샷이므로 실제 작업 직전 다시 조회한다.
+2026-12-15 읽기 전용 확인에서는 매칭 DB의 `request_media`, `active_vet_assignment`, `connection_idempotency`, `termination_action`, `termination_idempotency`와 `consultation_request.idempotency_key`, `pet_name_snapshot`이 없었다. `svc_care`와 `svc_matching`의 진료과목 6개 UUID는 일치했다. 기존 `ASSIGNED` 요청 1건은 `IN_PROGRESS` 상담에 연결되어 있었으며 해당 요청과 상담의 주요 식별·채널 값 불일치, 상담 요청 UUID 중복, 상담별 화상 세션 중복은 각각 0건이었다. 연결된 상담은 화상 `IN_PROGRESS`, LiveKit 세션은 `LIVE`였으나 현재 연결 코드는 화상 세션 `READY`만 허용한다. 이 상태 차이와 진행 중 화상 연결을 유지하는 방안은 별도 해결이 필요하다. 이는 확인 시점의 스냅샷이므로 실제 작업 직전 다시 조회한다.
 
 ## 이관 설계에서 해결할 사항
 
