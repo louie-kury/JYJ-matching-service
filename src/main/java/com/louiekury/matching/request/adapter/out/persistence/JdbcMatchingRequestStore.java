@@ -29,11 +29,12 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
         jdbc.update("""
             INSERT INTO consultation_request (uuid, caregiver_uuid, pet_uuid, medical_subject_uuid,
                 idempotency_key, channel, is_emergency, status, origin_lat, origin_lng,
-                search_radius_m, symptom_memo, requested_at, expire_at, pet_name_snapshot)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'MATCHING', ?, ?, 500, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL 60 SECOND, ?)
+                search_radius_m, symptom_memo, match_preference, requested_at, expire_at, pet_name_snapshot)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'MATCHING', ?, ?, 500, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL 60 SECOND, ?)
             ON DUPLICATE KEY UPDATE id = id
             """, id.toString(), input.getCaregiverId().toString(), input.getPetId().toString(), input.getMedicalSubjectId().toString(),
-            input.getIdempotencyKey(), input.getChannel(), input.isEmergency(), input.getLatitude(), input.getLongitude(), input.getSymptom(), input.getPetName());
+            input.getIdempotencyKey(), input.getChannel(), input.isEmergency(), input.getLatitude(), input.getLongitude(),
+            input.getSymptom(), input.getPreference(), input.getPetName());
 
         List<MatchingRequest> rows = jdbc.query("SELECT * FROM consultation_request WHERE caregiver_uuid = ? AND idempotency_key = ? FOR UPDATE",
             (rs, n) -> map(rs), input.getCaregiverId().toString(), input.getIdempotencyKey());
@@ -51,7 +52,7 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
     }
 
     private boolean sameInput(MatchingRequest a, MatchingRequestInput b) {
-        return a.getPetId().equals(b.getPetId()) && a.getMedicalSubjectId().equals(b.getMedicalSubjectId())
+        return a.getPetId().equals(b.getPetId()) && Objects.equals(a.getMedicalSubjectId(), b.getMedicalSubjectId())
             && a.getChannel().equals(b.getChannel()) && a.isEmergency() == b.isEmergency()
             && a.getLatitude().compareTo(b.getLatitude()) == 0 && a.getLongitude().compareTo(b.getLongitude()) == 0
             && Objects.equals(a.getSymptom(), b.getSymptom())
