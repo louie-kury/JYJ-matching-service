@@ -1,6 +1,5 @@
 package com.louiekury.matching.offer;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -64,8 +63,6 @@ public class MatchingOfferScheduler {
              WHERE request_id = ? AND status = 'OFFERED'
                AND EXISTS (SELECT 1 FROM active_vet_assignment a WHERE a.vet_uuid = match_offer.vet_uuid)
             """, id);
-        Integer pending = jdbc.queryForObject("SELECT COUNT(*) FROM match_offer WHERE request_id = ? AND status = 'OFFERED' AND respond_by > UTC_TIMESTAMP(6)", Integer.class, id);
-        if (pending != null && pending > 0) return;
         jdbc.update("INSERT INTO match_wave (uuid, request_id, wave_no, radius_m, started_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6)) ON DUPLICATE KEY UPDATE id = id",
             UUID.randomUUID().toString(), id, wave, radius);
         Long waveId = jdbc.queryForObject("SELECT id FROM match_wave WHERE request_id = ? AND wave_no = ?", Long.class, id, wave);
@@ -81,10 +78,9 @@ public class MatchingOfferScheduler {
               AND ((? = 'CHAT' AND d.accept_chat = 1) OR (? = 'VIDEO' AND d.accept_video = 1))
               AND (? = 1 OR v.specialty = ? OR v.major = ?)
               AND NOT EXISTS (SELECT 1 FROM active_vet_assignment av WHERE av.vet_uuid = v.uuid)
-              AND NOT EXISTS (SELECT 1 FROM match_offer previous WHERE previous.request_id = ? AND previous.vet_uuid = v.uuid)
             """, (rs, n) -> new Candidate(rs.getString(1), rs.getString(2),
                 distance(request.latitude, request.longitude, rs.getDouble(3), rs.getDouble(4)), 0),
-            request.channel, request.channel, allSubjects ? 1 : 0, request.subjectName, request.subjectName, id);
+            request.channel, request.channel, allSubjects ? 1 : 0, request.subjectName, request.subjectName);
         if (!candidates.isEmpty()) {
             double nearest = Double.POSITIVE_INFINITY;
             for (Candidate candidate : candidates) {
@@ -97,16 +93,22 @@ public class MatchingOfferScheduler {
                 jdbc.update("UPDATE match_wave SET radius_m = ? WHERE id = ?", radius, waveId);
             }
         }
-        int searchRadius = radius;
-        candidates.stream().filter(c -> c.distance <= searchRadius)
-            .sorted(byRating
-                ? Comparator.comparingDouble((Candidate c) -> -c.rating).thenComparingDouble(c -> c.distance).thenComparing(c -> c.vet)
-                : Comparator.comparingDouble((Candidate c) -> c.distance).thenComparing(c -> c.vet))
-            .findFirst().ifPresent(candidate -> jdbc.update("""
+        var scores = VetRatings.load(candidates.stream().map(candidate -> candidate.vet).toList());
+        var offered = new java.util.HashSet<>(jdbc.query("SELECT vet_uuid FROM match_offer WHERE request_id = ?",
+            (rs, n) -> rs.getString(1), id));
+        List<OfferCohort.Candidate> ready = OfferCohort.choose(candidates.stream()
+            .map(candidate -> new OfferCohort.Candidate(candidate.vet, candidate.hospital, candidate.distance,
+                scores.getOrDefault(candidate.vet, candidate.rating)))
+            .toList(), byRating, (int) (request.elapsed / 10)).stream()
+            .filter(candidate -> !offered.contains(candidate.vet()))
+            .toList();
+        for (OfferCohort.Candidate candidate : ready) {
+            jdbc.update("""
                 INSERT INTO match_offer (uuid, request_id, wave_id, vet_uuid, hospital_uuid, distance_m, score, status, offered_at, respond_by)
-                SELECT ?, ?, ?, ?, ?, ?, 0, 'OFFERED', UTC_TIMESTAMP(6), LEAST(UTC_TIMESTAMP(6) + INTERVAL 5 SECOND, expire_at)
+                SELECT ?, ?, ?, ?, ?, ?, 0, 'OFFERED', UTC_TIMESTAMP(6), expire_at
                   FROM consultation_request WHERE id = ? AND status = 'MATCHING' AND expire_at > UTC_TIMESTAMP(6)
-                """, UUID.randomUUID().toString(), id, waveId, candidate.vet, candidate.hospital, (int) Math.round(candidate.distance), id));
+                """, UUID.randomUUID().toString(), id, waveId, candidate.vet(), candidate.hospital(), (int) Math.round(candidate.distance()), id);
+        }
     }
 
     private static double distance(double lat1, double lon1, double lat2, double lon2) {
