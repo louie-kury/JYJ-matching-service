@@ -55,6 +55,10 @@ public class VeterinarianOfferController {
         private final int distanceMeters;
         @Schema(description = "상담 방식")
         private final String channel;
+        @Schema(description = "요청한 반려동물 이름")
+        private final String petName;
+        @Schema(description = "요청 증상")
+        private final String symptom;
     }
 
     @Getter
