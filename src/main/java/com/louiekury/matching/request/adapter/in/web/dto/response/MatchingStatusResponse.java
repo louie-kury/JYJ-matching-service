@@ -1,5 +1,6 @@
 package com.louiekury.matching.request.adapter.in.web.dto.response;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.louiekury.matching.request.application.port.in.dto.MatchingRequest;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,12 +17,19 @@ import lombok.ToString;
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public class MatchingStatusResponse {
 
+    @Schema(description = "매칭 요청 ID")
     private final UUID requestId;
+    @Schema(description = "현재 매칭 상태")
     private final String status;
+    @Schema(description = "요청 시각")
     private final Instant requestedAt;
+    @Schema(description = "요청 만료 시각")
     private final Instant expiresAt;
+    @Schema(description = "요청 후 경과 시간(초)")
     private final long elapsedSeconds;
+    @Schema(description = "배정된 수의사 ID. 매칭 전에는 비어 있습니다")
     private final UUID veterinarianId;
+    @Schema(description = "배정된 병원 ID. 매칭 전에는 비어 있습니다")
     private final UUID hospitalId;
 
     public static MatchingStatusResponse from(MatchingRequest request) {
