@@ -76,7 +76,7 @@ public class JdbcConnectionStore implements ConnectionStore {
             || c.subjectId != subjects.get(0) || c.emergency != data.emergency) throw new BusinessException(ErrorCode.STATE_CONFLICT);
         if ("CHAT".equals(data.channel)) {
             var rooms = jdbc.query("SELECT uuid, status FROM svc_care.chat_room WHERE consultation_id = ? FOR UPDATE",
-                (rs, n) -> new SessionData(rs.getString(1), "CHAT", rs.getString(2)), c.id);
+                (rs, n) -> new SessionData(rs.getString(1), "CHAT", rs.getString(2), false), c.id);
             if (rooms.size() > 1) throw new BusinessException(ErrorCode.STATE_CONFLICT);
             if (rooms.isEmpty()) {
                 String room = UUID.randomUUID().toString();
@@ -86,8 +86,8 @@ public class JdbcConnectionStore implements ConnectionStore {
             if (!"READY".equals(rooms.get(0).status)) throw new BusinessException(ErrorCode.STATE_CONFLICT);
             return new ConnectionRoom(c.uuid, rooms.get(0).room, "CHAT");
         }
-        var sessions = jdbc.query("SELECT room_key, provider, status FROM svc_care.video_session WHERE consultation_id = ? FOR UPDATE",
-            (rs, n) -> new SessionData(rs.getString(1), rs.getString(2), rs.getString(3)), c.id);
+        var sessions = jdbc.query("SELECT room_key, provider, status, ended_at FROM svc_care.video_session WHERE consultation_id = ? FOR UPDATE",
+            (rs, n) -> new SessionData(rs.getString(1), rs.getString(2), rs.getString(3), rs.getTimestamp(4) != null), c.id);
         if (sessions.size() > 1) throw new BusinessException(ErrorCode.STATE_CONFLICT);
         if (sessions.isEmpty()) {
             String room = UUID.randomUUID().toString();
@@ -96,7 +96,9 @@ public class JdbcConnectionStore implements ConnectionStore {
             return new ConnectionRoom(c.uuid, room, "VIDEO");
         }
         SessionData session = sessions.get(0);
-        if (!"LIVEKIT".equals(session.provider) || !"READY".equals(session.status) || session.room == null || session.room.isBlank())
+        if (!"LIVEKIT".equals(session.provider) || session.ended
+            || !("READY".equals(session.status) || ("LIVE".equals(session.status) && "IN_PROGRESS".equals(c.status)))
+            || session.room == null || session.room.isBlank())
             throw new BusinessException(ErrorCode.STATE_CONFLICT);
         return new ConnectionRoom(c.uuid, session.room, "VIDEO");
     }
@@ -126,7 +128,10 @@ public class JdbcConnectionStore implements ConnectionStore {
     private static class SessionData {
 
         final String room, provider, status;
+        final boolean ended;
 
-        SessionData(String room, String provider, String status) { this.room = room; this.provider = provider; this.status = status; }
+        SessionData(String room, String provider, String status, boolean ended) {
+            this.room = room; this.provider = provider; this.status = status; this.ended = ended;
+        }
     }
 }
