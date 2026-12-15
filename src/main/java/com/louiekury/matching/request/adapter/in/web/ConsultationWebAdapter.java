@@ -49,7 +49,8 @@ public class ConsultationWebAdapter {
         }
 
         var request = service.apply(authorization, body.getPetId(), body.getMedicalSubjectId(), idempotencyKey,
-            body.getChannel(), body.getIsEmergency(), body.getLocation().getLatitude(), body.getLocation().getLongitude(), body.getSymptom());
+            body.getChannel(), body.getIsEmergency(), body.getLocation().getLatitude(), body.getLocation().getLongitude(),
+            body.getSymptom(), body.getPreference());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success(
             ConsultationResponse.of(request.getId(), request.getStatus(), request.getRequestedAt())));

@@ -77,7 +77,7 @@ public class ConsultationController {
     }
 
     @Operation(summary = "상담 신청",
-        description = "반려동물과 진료 과목을 지정해 매칭을 신청합니다. Bearer 인증과 Idempotency-Key가 필요하며 동일 키로 다른 내용을 제출하면 409입니다. 입력 오류는 400, 외부 서비스 장애는 503입니다.")
+        description = "반려동물을 지정해 매칭을 신청합니다. 진료 과목을 생략하면 전체 과목에서 찾습니다. Bearer 인증과 Idempotency-Key가 필요하며 동일 키로 다른 내용을 제출하면 409입니다. 입력 오류는 400, 외부 서비스 장애는 503입니다.")
     @PostMapping
     public ResponseEntity<ApiResponse<ConsultationResponse>> apply(
         @Parameter(description = "Bearer 액세스 토큰") @RequestHeader(value = "Authorization", required = false) String authorization,

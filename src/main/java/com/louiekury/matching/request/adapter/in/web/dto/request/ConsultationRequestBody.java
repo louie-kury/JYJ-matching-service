@@ -23,9 +23,12 @@ public class ConsultationRequestBody {
     @Schema(description = "상담을 신청할 반려동물 ID")
     private UUID petId;
 
-    @NotNull
-    @Schema(description = "진료 과목 ID")
+    @Schema(description = "선택 진료 과목 ID. 생략 시 전체 진료과목")
     private UUID medicalSubjectId;
+
+    @Pattern(regexp = "DISTANCE|RATING")
+    @Schema(description = "선택 추천 기준: DISTANCE(거리순) 또는 RATING(평점순). 생략 시 거리순")
+    private String preference;
 
     @NotNull
     @Schema(description = "응급 여부")
@@ -36,7 +39,7 @@ public class ConsultationRequestBody {
     private String channel;
 
     @Size(max = 200)
-    @Schema(description = "증상 설명. 최대 200자")
+    @Schema(description = "증상 메모. 최대 200자. 증상 목록이 비어 있으면 필수")
     private String symptom;
 
     @NotNull @Valid

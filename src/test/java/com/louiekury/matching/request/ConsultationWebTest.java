@@ -84,6 +84,47 @@ class ConsultationWebTest {
         verify(store).createOrGet(any());
     }
 
+    @Test void omittedSubjectMatchesEveryDepartmentAndDistancePreference() throws Exception {
+        UUID allSubjects = UUID.fromString("55555555-5555-4555-8555-555555555555");
+        when(jdbc.query(anyString(), any(org.springframework.jdbc.core.RowMapper.class), eq("전체"))).thenReturn(List.of(allSubjects.toString()));
+        when(verifier.verify(eq("Bearer token"), eq(PET), isNull())).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
+        var now = Instant.parse("2026-12-07T00:00:00Z");
+        when(store.createOrGet(any())).thenAnswer(inv -> {
+            var input = (com.louiekury.matching.request.application.port.in.dto.MatchingRequestInput) inv.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals(allSubjects, input.getMedicalSubjectId());
+            org.junit.jupiter.api.Assertions.assertNull(input.getPreference());
+            return MatchingRequest.of(REQUEST, OWNER, PET, allSubjects, "key", "CHAT", false,
+                new BigDecimal("37.5"), new BigDecimal("127.0"), "상담 요청", List.of(), "MATCHING", now, now.plusSeconds(60), null, null);
+        });
+        mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
+                .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("\"medicalSubjectId\":\"22222222-2222-4222-8222-222222222222\",", "")))
+            .andExpect(status().isCreated());
+        verify(store).createOrGet(any());
+    }
+
+    @Test void ratingPreferenceIsStoredWhenChosen() throws Exception {
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
+        var now = Instant.parse("2026-12-07T00:00:00Z");
+        when(store.createOrGet(any())).thenAnswer(inv -> {
+            var input = (com.louiekury.matching.request.application.port.in.dto.MatchingRequestInput) inv.getArgument(0);
+            org.junit.jupiter.api.Assertions.assertEquals("RATING", input.getPreference());
+            return MatchingRequest.of(REQUEST, OWNER, PET, SUBJECT, "key", "CHAT", false,
+                new BigDecimal("37.5"), new BigDecimal("127.0"), "상담 요청", List.of(), "MATCHING", now, now.plusSeconds(60), null, null);
+        });
+        mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
+                .contentType(MediaType.APPLICATION_JSON).content(BODY.replace("\"symptom\":\"상담 요청\"", "\"symptom\":\"상담 요청\",\"preference\":\"RATING\"")))
+            .andExpect(status().isCreated());
+    }
+
+    @Test void memoIsRequiredWhenSymptomCatalogIsEmpty() throws Exception {
+        when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
+        when(jdbc.queryForObject(eq("SELECT COUNT(*) FROM svc_care.symptom"), eq(Integer.class))).thenReturn(0);
+        mvc.perform(post("/api/consultations").header("Authorization", "Bearer token").header("Idempotency-Key", "key")
+                .contentType(MediaType.APPLICATION_JSON).content(BODY.replace(",\"symptom\":\"상담 요청\"", "")))
+            .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(store);
+    }
+
     @Test void emergencyTrueAndNestedLocationReachStore() throws Exception {
         when(verifier.verify("Bearer token", PET, SUBJECT)).thenReturn(new com.louiekury.matching.request.application.port.out.dto.VerifiedPet(OWNER, "루이"));
         var now = Instant.parse("2026-12-07T00:00:00Z");

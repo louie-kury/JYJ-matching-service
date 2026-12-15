@@ -30,7 +30,7 @@ class SwaggerKoreanDocumentationTest {
     private static final Set<String> EXPECTED_OPERATIONS = Set.of(
         "POST /api/veterinarians/me/matching-offers/{offerId}/acceptance",
         "GET /api/veterinarians/me/matching-offers",
-        "GET /api/medical-subjects",
+        "GET /api/medical-subjects", "GET /api/symptoms",
         "GET /api/consultations", "POST /api/consultations",
         "GET /api/consultations/{requestId}",
         "GET /api/consultations/{requestId}/matching",
@@ -86,7 +86,9 @@ class SwaggerKoreanDocumentationTest {
         JsonNode schemas = docs().path("components").path("schemas");
         Set<String> required = new HashSet<>();
         schemas.path("ConsultationRequestBody").path("required").forEach(node -> required.add(node.asText()));
-        assertEquals(Set.of("petId", "medicalSubjectId", "isEmergency", "channel", "location"), required);
+        assertEquals(Set.of("petId", "isEmergency", "channel", "location"), required);
+        assertTrue(schemas.path("ConsultationRequestBody").path("properties").has("medicalSubjectId"));
+        assertTrue(schemas.path("ConsultationRequestBody").path("properties").has("preference"));
         Set<String> locationRequired = new HashSet<>();
         schemas.path("Location").path("required").forEach(node -> locationRequired.add(node.asText()));
         assertEquals(Set.of("latitude", "longitude"), locationRequired);
