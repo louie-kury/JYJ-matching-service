@@ -92,17 +92,18 @@ class MatchingOfferSchedulerIntegrationTest {
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM match_offer WHERE request_id = (SELECT id FROM consultation_request WHERE uuid = ?)", Integer.class, requestId.toString()));
     }
 
-    @Test void nearerCandidateGetsOfferFirstAndNextWaitsForDeadline() {
+    @Test void nearbyVeterinariansAreOfferedTogetherUntilTheRequestExpires() {
         candidate(firstVet, firstHospital, "0.001000");
         candidate(secondVet, secondHospital, "0.002000");
         scheduler.generate();
-        assertEquals(List.of(firstVet.toString()), offeredVeterinarians());
-        assertEquals(5_000_000L, jdbc.queryForObject("SELECT TIMESTAMPDIFF(MICROSECOND, offered_at, respond_by) FROM match_offer WHERE vet_uuid = ?", Long.class, firstVet.toString()));
+        assertEquals(List.of(firstVet.toString(), secondVet.toString()), offeredVeterinarians());
+        assertEquals(0L, jdbc.queryForObject("""
+            SELECT TIMESTAMPDIFF(MICROSECOND, o.respond_by, r.expire_at)
+              FROM match_offer o JOIN consultation_request r ON r.id = o.request_id
+             WHERE o.vet_uuid = ?
+            """, Long.class, firstVet.toString()));
         scheduler.generate();
-        assertEquals(List.of(firstVet.toString()), offeredVeterinarians());
-        jdbc.update("UPDATE match_offer SET respond_by = UTC_TIMESTAMP(6) - INTERVAL 1 SECOND WHERE vet_uuid = ?", firstVet.toString());
-        scheduler.generate();
-        assertEquals(List.of(secondVet.toString()), offeredVeterinarians());
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM match_offer WHERE request_id = (SELECT id FROM consultation_request WHERE uuid = ?)", Integer.class, requestId.toString()));
     }
 
     @Test void acceptedVeterinarianDoesNotSeeOtherPendingOffers() {
@@ -274,13 +275,10 @@ class MatchingOfferSchedulerIntegrationTest {
         candidate(secondVet, secondHospital, "0.002000");
         scheduler.generate();
         UUID firstOffer = offerId(requestId);
-        UUID secondOffer = UUID.randomUUID();
-        jdbc.update("""
-            INSERT INTO match_offer (uuid, request_id, wave_id, vet_uuid, hospital_uuid, distance_m, score, status, offered_at, respond_by)
-            SELECT ?, request_id, wave_id, ?, ?, 222, 0, 'OFFERED', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) + INTERVAL 30 SECOND
-              FROM match_offer WHERE uuid = ?
-            """, secondOffer.toString(), secondVet.toString(), secondHospital.toString(), firstOffer.toString());
-        jdbc.update("UPDATE match_offer SET respond_by = UTC_TIMESTAMP(6) + INTERVAL 30 SECOND WHERE uuid = ?", firstOffer.toString());
+        UUID secondOffer = UUID.fromString(jdbc.queryForObject(
+            "SELECT o.uuid FROM match_offer o JOIN consultation_request r ON r.id = o.request_id WHERE r.uuid = ? AND o.vet_uuid = ?",
+            String.class, requestId.toString(), secondVet.toString()));
+        jdbc.update("UPDATE match_offer SET respond_by = UTC_TIMESTAMP(6) + INTERVAL 30 SECOND WHERE uuid IN (?, ?)", firstOffer.toString(), secondOffer.toString());
         UUID firstAccount = vetAccount(firstVet);
         UUID secondAccount = vetAccount(secondVet);
         var pool = Executors.newFixedThreadPool(2);
@@ -310,7 +308,7 @@ class MatchingOfferSchedulerIntegrationTest {
     }
 
     private List<String> offeredVeterinarians() {
-        return jdbc.queryForList("SELECT vet_uuid FROM match_offer WHERE request_id = (SELECT id FROM consultation_request WHERE uuid = ?) AND status = 'OFFERED'", String.class, requestId.toString());
+        return jdbc.queryForList("SELECT vet_uuid FROM match_offer WHERE request_id = (SELECT id FROM consultation_request WHERE uuid = ?) AND status = 'OFFERED' ORDER BY distance_m, vet_uuid", String.class, requestId.toString());
     }
 
     private void candidate(UUID vet, UUID hospital, String longitude) {
