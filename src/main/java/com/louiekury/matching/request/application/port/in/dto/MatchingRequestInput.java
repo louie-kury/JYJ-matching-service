@@ -28,6 +28,7 @@ public class MatchingRequestInput {
     private final String symptom;
     private final List<UUID> mediaIds;
     private final String petName;
+    private final String preference;
 
     public static MatchingRequestInput of(UUID caregiverId, UUID petId, UUID medicalSubjectId, String idempotencyKey, String channel, boolean emergency, BigDecimal latitude, BigDecimal longitude, String symptom, List<UUID> mediaIds) {
         return of(
@@ -46,6 +47,10 @@ public class MatchingRequestInput {
     }
 
     public static MatchingRequestInput of(UUID caregiverId, UUID petId, UUID medicalSubjectId, String idempotencyKey, String channel, boolean emergency, BigDecimal latitude, BigDecimal longitude, String symptom, List<UUID> mediaIds, String petName) {
+        return of(caregiverId, petId, medicalSubjectId, idempotencyKey, channel, emergency, latitude, longitude, symptom, mediaIds, petName, null);
+    }
+
+    public static MatchingRequestInput of(UUID caregiverId, UUID petId, UUID medicalSubjectId, String idempotencyKey, String channel, boolean emergency, BigDecimal latitude, BigDecimal longitude, String symptom, List<UUID> mediaIds, String petName, String preference) {
         return new MatchingRequestInput(
             caregiverId,
             petId,
@@ -57,7 +62,8 @@ public class MatchingRequestInput {
             longitude,
             symptom,
             mediaIds,
-            petName
+            petName,
+            preference
         );
     }
 }

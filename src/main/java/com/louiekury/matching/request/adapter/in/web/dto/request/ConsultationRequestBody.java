@@ -21,8 +21,10 @@ public class ConsultationRequestBody {
     @NotNull
     private UUID petId;
 
-    @NotNull
     private UUID medicalSubjectId;
+
+    @Pattern(regexp = "DISTANCE|RATING")
+    private String preference;
 
     @NotNull
     private Boolean isEmergency;

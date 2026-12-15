@@ -7,5 +7,5 @@ import java.util.UUID;
 public interface ApplyConsultationUseCase {
     MatchingRequest apply(String authorization, UUID petId, UUID medicalSubjectId,
         String idempotencyKey, String channel, boolean emergency, BigDecimal latitude,
-        BigDecimal longitude, String symptom);
+        BigDecimal longitude, String symptom, String preference);
 }
