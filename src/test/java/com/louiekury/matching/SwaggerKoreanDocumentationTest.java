@@ -37,6 +37,7 @@ class SwaggerKoreanDocumentationTest {
         "GET /api/consultations/{requestId}/stream",
         "GET /api/consultations/{requestId}/veterinarian",
         "POST /api/consultations/{requestId}/cancellation",
+        "POST /api/consultations/{requestId}/assignment-release",
         "POST /api/consultations/{requestId}/connections",
         "GET /api/consultations/{requestId}/messages",
         "POST /api/consultations/{requestId}/messages",
