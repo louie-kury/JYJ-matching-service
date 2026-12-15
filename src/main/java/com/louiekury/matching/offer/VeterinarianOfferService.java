@@ -10,6 +10,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 @RequiredArgsConstructor
@@ -52,6 +54,18 @@ public class VeterinarianOfferService {
             (rs, n) -> rs.getString(1), offerId.toString(), vet);
         if (accepted.isEmpty()) throw new BusinessException(ErrorCode.NOT_FOUND, "매칭 제안을 찾을 수 없습니다.");
         if ("ACCEPTED".equals(accepted.get(0))) return new AcceptanceResponse(offerId, UUID.fromString(requestUuid), "MATCHED");
+        RedisAcceptGate.Outcome gate = RedisAcceptGate.claim(requestUuid, vet);
+        if (gate == RedisAcceptGate.Outcome.REJECTED) throw new BusinessException(ErrorCode.STATE_CONFLICT);
+        if (gate != RedisAcceptGate.Outcome.SKIPPED && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != TransactionSynchronization.STATUS_COMMITTED) {
+                        RedisAcceptGate.release(requestUuid, vet);
+                    }
+                }
+            });
+        }
 
         List<Integer> valid = jdbc.query("""
             SELECT 1 FROM match_offer o
