@@ -36,9 +36,9 @@ public class MatchingRequestDetailResponse {
     @Schema(description = "요청 만료 시각")
     private final Instant expiresAt;
     @Schema(description = "배정된 수의사 ID")
-    private final UUID veterinarianId;
+    private final String veterinarianId;
     @Schema(description = "배정된 병원 ID")
-    private final UUID hospitalId;
+    private final String hospitalId;
     @Schema(description = "신청 시 저장된 반려동물 이름. 정보가 없으면 null")
     private final String petName;
     @Schema(description = "반려동물 이름 제공 여부: AVAILABLE 또는 UNAVAILABLE")

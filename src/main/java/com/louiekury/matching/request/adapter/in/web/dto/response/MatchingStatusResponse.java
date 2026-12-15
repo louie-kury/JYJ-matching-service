@@ -28,9 +28,9 @@ public class MatchingStatusResponse {
     @Schema(description = "요청 후 경과 시간(초)")
     private final long elapsedSeconds;
     @Schema(description = "배정된 수의사 ID. 매칭 전에는 비어 있습니다")
-    private final UUID veterinarianId;
+    private final String veterinarianId;
     @Schema(description = "배정된 병원 ID. 매칭 전에는 비어 있습니다")
-    private final UUID hospitalId;
+    private final String hospitalId;
 
     public static MatchingStatusResponse from(MatchingRequest request) {
         String status = switch (request.getStatus()) {

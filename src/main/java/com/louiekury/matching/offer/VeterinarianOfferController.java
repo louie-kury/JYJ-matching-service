@@ -49,8 +49,8 @@ public class VeterinarianOfferController {
         private final UUID offerId;
         @Schema(description = "매칭 요청 ID")
         private final UUID requestId;
-        @Schema(description = "제안에 연결된 병원 ID")
-        private final UUID hospitalId;
+        @Schema(description = "제안에 연결된 병원 ID. 시드 데이터에는 UUID가 아닌 식별자도 있다")
+        private final String hospitalId;
         @Schema(description = "요청 위치와 병원 사이 거리(미터)")
         private final int distanceMeters;
         @Schema(description = "상담 방식")

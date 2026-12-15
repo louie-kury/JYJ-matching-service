@@ -58,13 +58,9 @@ public class JdbcConsultationListStore implements ConsultationListStore {
                 UUID.fromString(rs.getString("pet_uuid")), rs.getString("pet_name_snapshot"),
                 rs.getString("pet_name_snapshot") == null ? "UNAVAILABLE" : "AVAILABLE", rs.getString("effective_status"),
                 rs.getString("channel"), rs.getTimestamp("requested_at").toLocalDateTime().toInstant(ZoneOffset.UTC),
-                nullableUuid(rs.getString("assigned_vet_uuid")), nullableUuid(rs.getString("assigned_hospital_uuid"))),
+                rs.getString("assigned_vet_uuid"), rs.getString("assigned_hospital_uuid")),
             arguments.toArray());
 
         return new ConsultationListPage(content, page, size, total == null ? 0 : total);
-    }
-
-    private static UUID nullableUuid(String value) {
-        return value == null ? null : UUID.fromString(value);
     }
 }

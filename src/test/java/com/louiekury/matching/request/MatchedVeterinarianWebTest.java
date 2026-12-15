@@ -39,7 +39,8 @@ class MatchedVeterinarianWebTest {
     private MatchingRequest request(String state, UUID vetId, UUID hospitalId) {
         Instant now = Instant.now();
         return MatchingRequest.of(request, owner, UUID.randomUUID(), UUID.randomUUID(), "key", "CHAT", false,
-            BigDecimal.ONE, BigDecimal.ONE, "symptom", List.of(), state, now, now.plusSeconds(60), vetId, hospitalId);
+            BigDecimal.ONE, BigDecimal.ONE, "symptom", List.of(), state, now, now.plusSeconds(60),
+            vetId == null ? null : vetId.toString(), hospitalId == null ? null : hospitalId.toString());
     }
     private String path(UUID id) { return "/api/consultations/" + id + "/veterinarian"; }
     private void authenticated() { when(verifier.authenticate(auth)).thenReturn(owner); }
@@ -47,13 +48,13 @@ class MatchedVeterinarianWebTest {
     @Test void ownerGetsAssignedVeterinarianAndHospitalNames() throws Exception {
         authenticated();
         when(requests.find(owner, request)).thenReturn(Optional.of(request("MATCHED", vet, hospital)));
-        when(veterinarians.find(vet, hospital)).thenReturn(Optional.of(new MatchedVeterinarianInfo(vet, "수의사 이름", new MatchedVeterinarianInfo.Hospital(hospital, "배정 병원"))));
+        when(veterinarians.find(vet.toString(), hospital.toString())).thenReturn(Optional.of(new MatchedVeterinarianInfo(vet.toString(), "수의사 이름", new MatchedVeterinarianInfo.Hospital(hospital.toString(), "배정 병원"))));
         mvc.perform(get(path(request)).header("Authorization", auth)).andExpect(status().isOk())
             .andExpect(jsonPath("$.data.veterinarianId").value(vet.toString()))
             .andExpect(jsonPath("$.data.name").value("수의사 이름"))
             .andExpect(jsonPath("$.data.hospital.hospitalId").value(hospital.toString()))
             .andExpect(jsonPath("$.data.hospital.name").value("배정 병원"));
-        verify(veterinarians).find(vet, hospital);
+        verify(veterinarians).find(vet.toString(), hospital.toString());
     }
     @Test void unauthenticatedCannotAccessRequest() throws Exception {
         when(verifier.authenticate(null)).thenThrow(new BusinessException(ErrorCode.AUTHENTICATION_REQUIRED));
@@ -95,13 +96,13 @@ class MatchedVeterinarianWebTest {
     @Test void missingClinicDataIsUnavailable() throws Exception {
         authenticated();
         when(requests.find(owner, request)).thenReturn(Optional.of(request("MATCHED", vet, hospital)));
-        when(veterinarians.find(vet, hospital)).thenReturn(Optional.empty());
+        when(veterinarians.find(vet.toString(), hospital.toString())).thenReturn(Optional.empty());
         mvc.perform(get(path(request)).header("Authorization", auth)).andExpect(status().isServiceUnavailable());
     }
     @Test void clinicFailureIsUnavailable() throws Exception {
         authenticated();
         when(requests.find(owner, request)).thenReturn(Optional.of(request("MATCHED", vet, hospital)));
-        when(veterinarians.find(vet, hospital)).thenThrow(new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE));
+        when(veterinarians.find(vet.toString(), hospital.toString())).thenThrow(new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE));
         mvc.perform(get(path(request)).header("Authorization", auth)).andExpect(status().isServiceUnavailable());
     }
 }
