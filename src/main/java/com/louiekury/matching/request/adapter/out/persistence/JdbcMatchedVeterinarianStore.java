@@ -5,7 +5,6 @@ import com.louiekury.matching.request.application.port.out.MatchedVeterinarianSt
 import com.louiekury.matching.shared.exception.BusinessException;
 import com.louiekury.matching.shared.exception.ErrorCode;
 import java.util.Optional;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,7 +17,7 @@ public class JdbcMatchedVeterinarianStore implements MatchedVeterinarianStore {
     private final JdbcTemplate jdbc;
 
     @Override
-    public Optional<MatchedVeterinarianInfo> find(UUID veterinarianId, UUID hospitalId) {
+    public Optional<MatchedVeterinarianInfo> find(String veterinarianId, String hospitalId) {
         try {
             return jdbc.query("""
                 SELECT v.name AS vet_name, h.name AS hospital_name
@@ -26,7 +25,7 @@ public class JdbcMatchedVeterinarianStore implements MatchedVeterinarianStore {
                  WHERE v.uuid = ? AND h.uuid = ?
                 """, (rs, row) -> new MatchedVeterinarianInfo(veterinarianId, rs.getString("vet_name"),
                     new MatchedVeterinarianInfo.Hospital(hospitalId, rs.getString("hospital_name"))),
-                veterinarianId.toString(), hospitalId.toString()).stream().findFirst();
+                veterinarianId, hospitalId).stream().findFirst();
         } catch (DataAccessException exception) {
             throw new BusinessException(ErrorCode.UPSTREAM_UNAVAILABLE);
         }

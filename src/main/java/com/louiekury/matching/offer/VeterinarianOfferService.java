@@ -37,7 +37,7 @@ public class VeterinarianOfferService {
                AND NOT EXISTS (SELECT 1 FROM active_vet_assignment a WHERE a.vet_uuid = o.vet_uuid)
              ORDER BY o.offered_at, o.distance_m, o.id
             """, (rs, n) -> new OfferResponse(UUID.fromString(rs.getString(1)), UUID.fromString(rs.getString(2)),
-                UUID.fromString(rs.getString(3)), rs.getInt(4), rs.getString(5), rs.getString(6), rs.getString(7)), vet);
+                rs.getString(3), rs.getInt(4), rs.getString(5), rs.getString(6), rs.getString(7)), vet);
     }
 
     @Transactional

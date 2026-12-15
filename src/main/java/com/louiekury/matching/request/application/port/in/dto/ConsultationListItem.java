@@ -25,7 +25,7 @@ public class ConsultationListItem {
     @Schema(description = "요청 시각")
     private final Instant requestedAt;
     @Schema(description = "배정된 수의사 ID")
-    private final UUID veterinarianId;
+    private final String veterinarianId;
     @Schema(description = "배정된 병원 ID")
-    private final UUID hospitalId;
+    private final String hospitalId;
 }

@@ -45,7 +45,8 @@ class MatchingStatusWebTest {
     private MatchingRequest request(String status, UUID vet, UUID hospital) {
         Instant now = Instant.now();
         return MatchingRequest.of(REQUEST, OWNER, UUID.randomUUID(), UUID.randomUUID(), "key", "CHAT", false,
-            BigDecimal.ONE, BigDecimal.ONE, "symptom", List.of(), status, now, now.plusSeconds(60), vet, hospital);
+            BigDecimal.ONE, BigDecimal.ONE, "symptom", List.of(), status, now, now.plusSeconds(60),
+            vet == null ? null : vet.toString(), hospital == null ? null : hospital.toString());
     }
     @Test void ownerCanReadOwnMatchingRequest() throws Exception {
         when(verifier.authenticate(AUTH)).thenReturn(OWNER);

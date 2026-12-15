@@ -32,8 +32,8 @@ public class MatchingRequest {
     private final String status;
     private final Instant requestedAt;
     private final Instant expiresAt;
-    private final UUID veterinarianId;
-    private final UUID hospitalId;
+    private final String veterinarianId;
+    private final String hospitalId;
     private final String petName;
 
     public static MatchingRequest of(
@@ -51,8 +51,8 @@ public class MatchingRequest {
         String status,
         Instant requestedAt,
         Instant expiresAt,
-        UUID veterinarianId,
-        UUID hospitalId
+        String veterinarianId,
+        String hospitalId
     ) {
         return of(id, caregiverId, petId, medicalSubjectId, idempotencyKey, channel, emergency,
             latitude, longitude, symptom, mediaIds, status, requestedAt, expiresAt, veterinarianId, hospitalId, null);
@@ -62,7 +62,7 @@ public class MatchingRequest {
         UUID id, UUID caregiverId, UUID petId, UUID medicalSubjectId, String idempotencyKey,
         String channel, boolean emergency, BigDecimal latitude, BigDecimal longitude, String symptom,
         List<UUID> mediaIds, String status, Instant requestedAt, Instant expiresAt,
-        UUID veterinarianId, UUID hospitalId, String petName
+        String veterinarianId, String hospitalId, String petName
     ) {
         return new MatchingRequest(
             id,

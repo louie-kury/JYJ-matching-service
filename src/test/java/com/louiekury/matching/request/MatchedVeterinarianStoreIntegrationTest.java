@@ -33,11 +33,11 @@ class MatchedVeterinarianStoreIntegrationTest {
         jdbc.update("INSERT INTO svc_clinic.vet_hospital_affiliation (uuid, vet_id, hospital_id, started_at) VALUES (?, ?, ?, UTC_TIMESTAMP(6))", UUID.randomUUID().toString(), vetId, hospitalBId);
         jdbc.update("UPDATE svc_clinic.hospital SET name = '변경된 병원' WHERE uuid = ?", hospitalA.toString());
 
-        var result = store.find(vet, hospitalA);
+        var result = store.find(vet.toString(), hospitalA.toString());
         assertTrue(result.isPresent());
-        assertEquals(vet, result.get().getVeterinarianId());
+        assertEquals(vet.toString(), result.get().getVeterinarianId());
         assertEquals("수의사", result.get().getName());
-        assertEquals(hospitalA, result.get().getHospital().getHospitalId());
+        assertEquals(hospitalA.toString(), result.get().getHospital().getHospitalId());
         assertEquals("변경된 병원", result.get().getHospital().getName());
     }
 }

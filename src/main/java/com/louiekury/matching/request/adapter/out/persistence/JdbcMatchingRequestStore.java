@@ -111,12 +111,8 @@ public class JdbcMatchingRequestStore implements MatchingRequestStore {
             rs.getBigDecimal("origin_lat"), rs.getBigDecimal("origin_lng"), rs.getString("symptom_memo"), media,
             rs.getString(statusColumn), rs.getTimestamp("requested_at").toLocalDateTime().toInstant(java.time.ZoneOffset.UTC),
             rs.getTimestamp("expire_at").toLocalDateTime().toInstant(java.time.ZoneOffset.UTC),
-            nullableUuid(rs.getString("assigned_vet_uuid")), nullableUuid(rs.getString("assigned_hospital_uuid")),
+            rs.getString("assigned_vet_uuid"), rs.getString("assigned_hospital_uuid"),
             rs.getString("pet_name_snapshot"));
-    }
-
-    private UUID nullableUuid(String value) {
-        return value == null ? null : UUID.fromString(value);
     }
 
     @Override

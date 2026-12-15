@@ -63,7 +63,7 @@ class MatchingStatusStreamWebTest {
         boolean matched = state.equals("MATCHED");
         return MatchingRequest.of(REQUEST, OWNER, UUID.randomUUID(), UUID.randomUUID(), "key", "CHAT", false,
             BigDecimal.ONE, BigDecimal.ONE, null, List.of(), state, now, now.plusSeconds(60),
-            matched ? VET : null, matched ? HOSPITAL : null);
+            matched ? VET.toString() : null, matched ? HOSPITAL.toString() : null);
     }
 
     @Test void missingAuthorizationIsRejectedBeforeQuery() throws Exception {
@@ -150,7 +150,7 @@ class MatchingStatusStreamWebTest {
         Instant now = Instant.now();
         return MatchingRequest.of(REQUEST, OWNER, UUID.randomUUID(), UUID.randomUUID(), "key", "CHAT", false,
             BigDecimal.ONE, BigDecimal.ONE, null, List.of(), "MATCHED", now, now.plusSeconds(60),
-            veterinarian, hospital);
+            veterinarian == null ? null : veterinarian.toString(), hospital == null ? null : hospital.toString());
     }
 
     @Test void initialMatchedWithoutVeterinarianReturnsJson500() throws Exception {
